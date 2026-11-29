@@ -38,6 +38,7 @@ Value and percent each go where you want: **left**, **center** or **right** insi
 - Only on mouseover, per frame: hide the text until you hover the bar, keeping its format and position.
 - Turn each frame on or off: an off frame goes back to Blizzard's default behavior.
 - Per frame and per bar: value (full, short, current only or hidden), percent (on or off) and the position of each one: left, center, right, outside left or outside right.
+- Per frame and per bar: the font of its texts. The list has the game's fonts, Goodmountain (included) and any font added by other addons through LibSharedMedia (SharedMedia, Details, ElvUI...), each one shown in its own typeface.
 - Optional text on the power bars (on by default). Turn it off and those bars go back to Blizzard's default behavior.
 - The text hides with no unit or a dead one, so it never covers the game's own "Dead" label.
 - Lightweight, no libraries. Settings live in the game's own **Options → AddOns** panel.

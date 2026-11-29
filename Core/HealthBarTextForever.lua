@@ -70,10 +70,17 @@ local ANCHORS = {
     OUTLEFT = { "RIGHT", "LEFT", -4 },
     OUTRIGHT = { "LEFT", "RIGHT", 4 },
 }
+-- Fuentes: las de LibSharedMedia (las del juego para el idioma del cliente y las
+-- que registren otros addons: SharedMedia, Details, ElvUI...) mas Goodmountain.
+-- "DEFAULT" = la de la plantilla. Goodmountain solo tiene letras latinas: LSM no la
+-- registra en los clientes en ruso, coreano y chino.
+local LSM = LibStub("LibSharedMedia-3.0")
+ns.LSM = LSM
+LSM:Register("font", "Goodmountain", [[Interface\AddOns\HealthBarTextForever\Art\Fonts\Goodmountain\Goodmountain-Regular.otf]], LSM.LOCALE_BIT_western)
 
 -- Cada barra (vida y poder de cada marco): que valor, si lleva %, y donde va cada uno
 local function DefaultBar()
-    return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT" }
+    return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT", font = "DEFAULT" }
 end
 function ns.DefaultFrame()
     return { show = true, hover = false, health = DefaultBar(), power = DefaultBar() }
@@ -170,6 +177,17 @@ end
 -- su RightText va a -13, porque el final queda bajo el borde del marco)
 local BLIZZARD_SIDE = { LEFT = "LeftText", RIGHT = "RightText" }
 
+-- Mismo tamano y contorno que la plantilla (8 en las barras pequenas): solo cambia el tipo.
+-- Una fuente que ya no esta registrada (se quito su addon) o que no carga deja la de la plantilla.
+local function ApplyFont(entry, key)
+    local file = key ~= "DEFAULT" and LSM:Fetch("font", key, true) or entry.font
+    for _, text in ipairs({ entry.valueText, entry.percentText }) do
+        if not text:SetFont(file, entry.fontSize, entry.fontFlags) then
+            text:SetFont(entry.font, entry.fontSize, entry.fontFlags)
+        end
+    end
+end
+
 local function Place(text, bar, pos)
     local a, side = ANCHORS[pos], bar[BLIZZARD_SIDE[pos] or ""]
     text:ClearAllPoints()
@@ -197,6 +215,7 @@ Layout = function(entry)
     local cfg = HealthBarTextForeverDB.frames[entry.unit][entry.kind]
     Place(entry.valueText, bar, cfg.valuePos)
     Place(entry.percentText, bar, cfg.percentPos)
+    ApplyFont(entry, cfg.font)
     ApplyBlizzardTexts(entry)
     ApplyHover(entry)
     Update(entry)
@@ -226,11 +245,10 @@ local function AddBar(unit, kind, bar, small, frame, tot)
     end
     bar:HookScript("OnEnter", Hover(true))
     bar:HookScript("OnLeave", Hover(false))
+    -- Fuente de la plantilla, para volver a ella con "Por defecto"
+    entry.font, entry.fontSize, entry.fontFlags = entry.valueText:GetFont()
     if small then
-        for _, text in ipairs({ entry.valueText, entry.percentText }) do
-            local font, _, flags = text:GetFont()
-            text:SetFont(font, 8, flags)
-        end
+        entry.fontSize = 8
         local function Refresh() Update(entry) end
         bar:HookScript("OnValueChanged", Refresh)
         bar:HookScript("OnMinMaxChanged", Refresh)
@@ -285,6 +303,8 @@ local function OnEvent(self, event, arg1)
                 if not ANCHORS[b.valuePos] then b.valuePos = "CENTER" end
                 if not ANCHORS[b.percentPos] then b.percentPos = "LEFT" end
                 b.percent = b.percent == true
+                -- Una fuente aun sin registrar se guarda: su addon puede cargar despues
+                if type(b.font) ~= "string" then b.font = "DEFAULT" end
                 f[kind] = b
             end
             f.mode = nil
@@ -317,6 +337,11 @@ local function OnEvent(self, event, arg1)
         UpdateUnit(arg1, HEALTH_EVENTS[event] and "health" or "power")
     end
 end
+
+-- Fuentes que registra otro addon despues que nosotros
+LSM.RegisterCallback(ns, "LibSharedMedia_Registered", function(_, mediatype)
+    if mediatype == "font" then UpdateAll() end
+end)
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")

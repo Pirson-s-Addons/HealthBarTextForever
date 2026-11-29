@@ -7,7 +7,7 @@ local L = ns.L
 -- Raiz "Acerca de" (UI/About.lua) y, colgando de ella, "General" con los
 -- ajustes: panel propio con el mismo aspecto que RGB Cursor. Arriba se elige el
 -- marco (jugador, objetivo, foco...) y debajo salen sus ajustes: interruptor y,
--- para la barra de vida y la de poder, valor y porcentaje con su posicion.
+-- para la barra de vida y la de poder, valor y porcentaje con su posicion, y su fuente.
 
 local HEADER = "|cffC47FF3"
 local LOGO = "Interface\\AddOns\\HealthBarTextForever\\img\\logo_htf"
@@ -126,45 +126,125 @@ local function CreateGeneral()
         SetActive(hover, Frame().show)
     end
 
-    -- Una seccion por barra, sangrada: valor (estilo + posicion) y % (casilla + posicion)
-    local POS_X = x + 340
+    -- Recuadro: fondo oscuro con borde fino, en texturas del propio panel (quedan por
+    -- debajo de los controles)
+    local function Box(bx, by, w, h)
+        local bg = panel:CreateTexture(nil, "BACKGROUND")
+        bg:SetColorTexture(0, 0, 0, 0.3)
+        bg:SetPoint("TOPLEFT", bx, by)
+        bg:SetSize(w, h)
+        local edges = { { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 },
+            { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }
+        for _, e in ipairs(edges) do
+            local line = panel:CreateTexture(nil, "BORDER")
+            line:SetColorTexture(1, 1, 1, 0.15)
+            line:SetPoint(e[1], bg, e[1])
+            line:SetPoint(e[2], bg, e[2])
+            if e[3] == 0 then line:SetHeight(e[4]) else line:SetWidth(e[3]) end
+        end
+    end
+
+    -- Cada fuente de la lista, escrita con ella. El menu de Blizzard prohibe SetFont en
+    -- sus textos (Compositor.lua): va un objeto de fuente por fichero con SetFontObject.
+    -- Si el fichero no carga, el objeto se queda con la letra del menu.
+    local menuFonts = {}
+    local function MenuFont(file)
+        if not menuFonts[file] then
+            local font = CreateFont("HealthBarTextForever_MenuFont" .. (#menuFonts + 1))
+            font:CopyFontObject(GameFontHighlight)
+            font:SetFont(file, 13, "")
+            menuFonts[#menuFonts + 1] = font
+            menuFonts[file] = font
+        end
+        return menuFonts[file]
+    end
+
+    -- Fuente: desplegable moderno de Blizzard, porque la lista de LibSharedMedia
+    -- puede ser larga (barra de desplazamiento) y cada fuente se ve escrita con ella
+    local function FontDropdown(name, dx, y, get, set)
+        local dropdown = CreateFrame("DropdownButton", name, panel, "WowStyle1DropdownTemplate")
+        dropdown:SetPoint("TOPLEFT", dx, y)
+        dropdown:SetWidth(175)
+        dropdown:SetDefaultText(L.FONT_DEFAULT)
+        dropdown:HookScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L.FONT_TOOLTIP, nil, nil, nil, nil, true)
+            GameTooltip:Show()
+        end)
+        dropdown:HookScript("OnLeave", function() GameTooltip:Hide() end)
+        dropdown:SetupMenu(function(_, root)
+            root:SetScrollMode(20 * 15)
+            local function Add(key, text, file)
+                local radio = root:CreateRadio(text, function() return get() == key end, function()
+                    set(key)
+                    ns.UpdateAll()
+                end, key)
+                if file then
+                    radio:AddInitializer(function(button) button.fontString:SetFontObject(MenuFont(file)) end)
+                end
+            end
+            Add("DEFAULT", L.FONT_DEFAULT)
+            for _, key in ipairs(ns.LSM:List("font")) do Add(key, key, ns.LSM:Fetch("font", key)) end
+        end)
+        return dropdown
+    end
+
+    -- Un recuadro por barra, uno al lado del otro y con las mismas filas:
+    -- valor y su posicion, porcentaje y su posicion, fuente
+    local BOX_W, BOX_H, BOX_Y = 287, 200, -248
     local function PositionLabel(pos) return L["POS_" .. pos] end
-    local function BarSection(kind, title, y)
+    local function BarSection(kind, title, bx)
         local function Bar() return Frame()[kind] end
         local name = "HealthBarTextForever_" .. kind
-        local header = Label(x + 20, y, title, "GameFontNormal")
-        local posHeader = Label(POS_X + 18, y, L.POSITION, "GameFontHighlightSmall")
-        local valueLabel = Label(x + 20, y - 26, L.VALUE)
-        local value = Dropdown(name .. "_Value", x + 130, y - 18, 160, ns.VALUE_STYLES,
+        local function RowY(row) return BOX_Y - 34 - (row - 1) * 32 end
+        local DD_X = bx + 76
+        Box(bx, BOX_Y, BOX_W, BOX_H)
+        local header = Label(bx + 12, BOX_Y - 12, title, "GameFontNormal")
+
+        local valueLabel = Label(bx + 12, RowY(1) - 8, L.VALUE)
+        local value = Dropdown(name .. "_Value", DD_X, RowY(1), 155, ns.VALUE_STYLES,
             function(key) return L["VALUE_" .. key] end,
             function() return Bar().value end, function(key) Bar().value = key end, L.VALUE_TOOLTIP)
-        local valuePos = Dropdown(name .. "_ValuePos", POS_X, y - 18, 130, ns.POSITIONS, PositionLabel,
+        local valuePosLabel = Label(bx + 24, RowY(2) - 9, L.POSITION, "GameFontHighlightSmall")
+        local valuePos = Dropdown(name .. "_ValuePos", DD_X, RowY(2), 155, ns.POSITIONS, PositionLabel,
             function() return Bar().valuePos end, function(pos) Bar().valuePos = pos end, L.POSITION_TOOLTIP)
-        local percent = Checkbox(name .. "_Percent", x + 16, y - 50, L.PERCENT, L.PERCENT_TOOLTIP,
+
+        local percent = Checkbox(name .. "_Percent", bx + 8, RowY(3) - 2, L.PERCENT, L.PERCENT_TOOLTIP,
             function(on) Bar().percent = on end)
-        local percentPos = Dropdown(name .. "_PercentPos", POS_X, y - 50, 130, ns.POSITIONS, PositionLabel,
+        _G[percent:GetName() .. "Text"]:SetFontObject("GameFontHighlight")
+        local percentPosLabel = Label(bx + 24, RowY(4) - 9, L.POSITION, "GameFontHighlightSmall")
+        local percentPos = Dropdown(name .. "_PercentPos", DD_X, RowY(4), 155, ns.POSITIONS, PositionLabel,
             function() return Bar().percentPos end, function(pos) Bar().percentPos = pos end, L.POSITION_TOOLTIP)
+
+        local fontLabel = Label(bx + 12, RowY(5) - 8, L.FONT)
+        local font = FontDropdown(name .. "_Font", DD_X + 16, RowY(5) - 2,
+            function() return Bar().font end, function(key) Bar().font = key end)
 
         -- Atenuado si el marco esta apagado (o, en el poder, las barras de poder);
         -- cada posicion, ademas, si su texto esta oculto
         refreshers[#refreshers + 1] = function()
             local on = Frame().show and (kind == "health" or HealthBarTextForeverDB.showPower)
+            local valueOn, percentOn = on and Bar().value ~= "NONE", on and Bar().percent
             percent:SetChecked(Bar().percent)
-            for _, region in ipairs({ header, posHeader, valueLabel, percent }) do SetActive(region, on) end
+            for _, region in ipairs({ header, valueLabel, percent, fontLabel }) do SetActive(region, on) end
+            SetActive(valuePosLabel, valueOn)
+            SetActive(percentPosLabel, percentOn)
             SetDropdownEnabled(value, on)
-            SetDropdownEnabled(valuePos, on and Bar().value ~= "NONE")
-            SetDropdownEnabled(percentPos, on and Bar().percent)
+            SetDropdownEnabled(valuePos, valueOn)
+            SetDropdownEnabled(percentPos, percentOn)
+            font:SetEnabled(on)
+            font:GenerateMenu()
         end
     end
-    BarSection("health", L.HEALTH_BAR, -252)
-    BarSection("power", L.POWER_BAR, -346)
-    Line(-438)
+    BarSection("health", L.HEALTH_BAR, x)
+    BarSection("power", L.POWER_BAR, x + BOX_W + 6)
+    Line(-464)
 
     panel:SetScript("OnShow", Refresh)
 
     local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     reset:SetSize(180, 26)
-    reset:SetPoint("TOPLEFT", x, -456)
+    reset:SetPoint("TOPLEFT", x, -480)
     reset:SetText(L.DEFAULTS)
     reset:SetScript("OnClick", function()
         HealthBarTextForeverDB.showPower = true
