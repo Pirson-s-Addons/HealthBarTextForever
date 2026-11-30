@@ -80,7 +80,7 @@ LSM:Register("font", "Goodmountain", [[Interface\AddOns\HealthBarTextForever\Art
 
 -- Cada barra (vida y poder de cada marco): que valor, si lleva %, y donde va cada uno
 local function DefaultBar()
-    return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT", font = "DEFAULT" }
+    return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT", font = "DEFAULT", size = 0 }
 end
 function ns.DefaultFrame()
     return { show = true, hover = false, health = DefaultBar(), power = DefaultBar() }
@@ -112,13 +112,31 @@ local function ClassicUIBar(entry)
     if bars and bars[entry.kind] and ts then return bars[entry.kind], ts:GetParent() end
 end
 
+-- BetterBlizzFrames hace lo mismo con la barra de vida (jugador, objetivo, foco): la de
+-- Blizzard queda con alpha 0 y pinta una copia (mirror.bar) con los textos en mirror.text.
+-- Se puede encender y apagar en caliente, asi que se mira en cada Update.
+local function BetterBlizzBar(entry)
+    local bbf = BBF and BBF.GetHealthbarMirror
+    local mirror = bbf and entry.kind == "health" and not entry.tot and entry.frame and bbf(entry.frame)
+    if mirror and mirror.bar and mirror.text then return mirror.bar, mirror.text end
+end
+
+-- Barra sobre la que van nuestros textos si otro addon tapa la de Blizzard, y el marco
+-- que tiene que quedar por debajo de ellos
+local function HostBar(entry)
+    local bar, below = ClassicUIBar(entry)
+    if bar then return bar, below end
+    return BetterBlizzBar(entry)
+end
+
 local Layout
 
 -- Sin cuentas ni comprobaciones sobre los textos (pueden ser secretos): las
 -- ramas solo miran la configuracion.
 local function Update(entry)
-    -- ClassicUI monta sus barras al entrar (o al salir de combate): se mudan una vez
-    if not entry.overlay and ClassicUIBar(entry) then return Layout(entry) end
+    -- ClassicUI monta sus barras al entrar (o al salir de combate) y BetterBlizzFrames las
+    -- enciende y apaga: si cambia la barra de debajo, se mudan
+    if HostBar(entry) ~= entry.host then return Layout(entry) end
     local valueText, percentText, unit = entry.valueText, entry.percentText, entry.unit
     -- Sin unidad no hay nada que pintar, y con la unidad muerta Blizzard ya pone
     -- su "Muerto" (DeadText, que no se toca) en el centro de la barra. La barra
@@ -177,13 +195,15 @@ end
 -- su RightText va a -13, porque el final queda bajo el borde del marco)
 local BLIZZARD_SIDE = { LEFT = "LeftText", RIGHT = "RightText" }
 
--- Mismo tamano y contorno que la plantilla (8 en las barras pequenas): solo cambia el tipo.
+-- Tamano: el de la plantilla (8 en las barras pequenas) mas el ajuste del panel; mismo contorno.
 -- Una fuente que ya no esta registrada (se quito su addon) o que no carga deja la de la plantilla.
-local function ApplyFont(entry, key)
-    local file = key ~= "DEFAULT" and LSM:Fetch("font", key, true) or entry.font
+ns.SIZE_MIN, ns.SIZE_MAX = -4, 10
+local function ApplyFont(entry, cfg)
+    local file = cfg.font ~= "DEFAULT" and LSM:Fetch("font", cfg.font, true) or entry.font
+    local size = math.max(entry.fontSize + cfg.size, 4)
     for _, text in ipairs({ entry.valueText, entry.percentText }) do
-        if not text:SetFont(file, entry.fontSize, entry.fontFlags) then
-            text:SetFont(entry.font, entry.fontSize, entry.fontFlags)
+        if not text:SetFont(file, size, entry.fontFlags) then
+            text:SetFont(entry.font, size, entry.fontFlags)
         end
     end
 end
@@ -199,23 +219,27 @@ local function Place(text, bar, pos)
 end
 
 Layout = function(entry)
-    local bar = entry.bar
-    local classicBar, below = ClassicUIBar(entry)
-    if classicBar then
-        -- Un marco nuestro sobre su barra (se oculta con ella) y por encima de su arte
-        if not entry.overlay then
-            entry.overlay = CreateFrame("Frame", nil, classicBar)
-            entry.overlay:SetAllPoints(classicBar)
-            entry.valueText:SetParent(entry.overlay)
-            entry.percentText:SetParent(entry.overlay)
-        end
+    local bar, parent = entry.bar, entry.bar
+    local host, below = HostBar(entry)
+    entry.host = host
+    if host then
+        -- Un marco nuestro sobre su barra (se oculta con ella) y por encima de sus textos o su arte
+        entry.overlay = entry.overlay or CreateFrame("Frame")
+        entry.overlay:SetParent(host)
+        entry.overlay:ClearAllPoints()
+        entry.overlay:SetAllPoints(host)
         entry.overlay:SetFrameLevel(below:GetFrameLevel() + 1)
-        bar = classicBar
+        bar, parent = host, entry.overlay
+    end
+    if parent ~= entry.parent then
+        entry.parent = parent
+        entry.valueText:SetParent(parent)
+        entry.percentText:SetParent(parent)
     end
     local cfg = HealthBarTextForeverDB.frames[entry.unit][entry.kind]
     Place(entry.valueText, bar, cfg.valuePos)
     Place(entry.percentText, bar, cfg.percentPos)
-    ApplyFont(entry, cfg.font)
+    ApplyFont(entry, cfg)
     ApplyBlizzardTexts(entry)
     ApplyHover(entry)
     Update(entry)
@@ -232,7 +256,7 @@ ns.UpdateAll = UpdateAll -- el panel de opciones (UI/Options.lua) lo llama al ca
 -- frame: el marco de unidad, para encontrar las barras de ClassicUI (tot: es un totFrame)
 local function AddBar(unit, kind, bar, small, frame, tot)
     if not bar then return end
-    local entry = { unit = unit, kind = kind, bar = bar, frame = frame, tot = tot,
+    local entry = { unit = unit, kind = kind, bar = bar, frame = frame, tot = tot, parent = bar,
         valueText = bar:CreateFontString(nil, "OVERLAY", "TextStatusBarText"),
         percentText = bar:CreateFontString(nil, "OVERLAY", "TextStatusBarText") }
     bars[#bars + 1] = entry
@@ -305,6 +329,8 @@ local function OnEvent(self, event, arg1)
                 b.percent = b.percent == true
                 -- Una fuente aun sin registrar se guarda: su addon puede cargar despues
                 if type(b.font) ~= "string" then b.font = "DEFAULT" end
+                if type(b.size) ~= "number" then b.size = 0 end
+                b.size = math.min(math.max(math.floor(b.size + 0.5), ns.SIZE_MIN), ns.SIZE_MAX)
                 f[kind] = b
             end
             f.mode = nil

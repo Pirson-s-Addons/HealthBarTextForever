@@ -189,9 +189,36 @@ local function CreateGeneral()
         return dropdown
     end
 
+    -- Tamano de letra: ajuste sobre el de la plantilla ("+2", "0", "-1")
+    local function SizeText(v) return v > 0 and "+" .. v or tostring(v) end
+    local function SizeSlider(name, dx, y, get, set)
+        local slider = CreateFrame("Slider", name, panel, "OptionsSliderTemplate")
+        slider:SetPoint("TOPLEFT", dx, y)
+        slider:SetWidth(255)
+        slider:SetMinMaxValues(ns.SIZE_MIN, ns.SIZE_MAX)
+        slider:SetValueStep(1)
+        slider:SetObeyStepOnDrag(true)
+        _G[name .. "Low"]:SetText(SizeText(ns.SIZE_MIN))
+        _G[name .. "High"]:SetText(SizeText(ns.SIZE_MAX))
+        local function Label() _G[name .. "Text"]:SetText(L.FONT_SIZE .. ": " .. SizeText(get())) end
+        slider:SetScript("OnValueChanged", function(_, value)
+            value = math.floor(value + 0.5)
+            if value == get() then return end
+            set(value)
+            Label()
+            ns.UpdateAll()
+        end)
+        AddTooltip(slider, L.FONT_SIZE_TOOLTIP)
+        refreshers[#refreshers + 1] = function()
+            slider:SetValue(get())
+            Label()
+        end
+        return slider
+    end
+
     -- Un recuadro por barra, uno al lado del otro y con las mismas filas:
-    -- valor y su posicion, porcentaje y su posicion, fuente
-    local BOX_W, BOX_H, BOX_Y = 287, 200, -248
+    -- valor y su posicion, porcentaje y su posicion, fuente y su tamano
+    local BOX_W, BOX_H, BOX_Y = 287, 248, -248
     local function PositionLabel(pos) return L["POS_" .. pos] end
     local function BarSection(kind, title, bx)
         local function Bar() return Frame()[kind] end
@@ -219,6 +246,8 @@ local function CreateGeneral()
         local fontLabel = Label(bx + 12, RowY(5) - 8, L.FONT)
         local font = FontDropdown(name .. "_Font", DD_X + 16, RowY(5) - 2,
             function() return Bar().font end, function(key) Bar().font = key end)
+        local size = SizeSlider(name .. "_Size", bx + 16, RowY(6) - 12,
+            function() return Bar().size end, function(v) Bar().size = v end)
 
         -- Atenuado si el marco esta apagado (o, en el poder, las barras de poder);
         -- cada posicion, ademas, si su texto esta oculto
@@ -233,18 +262,19 @@ local function CreateGeneral()
             SetDropdownEnabled(valuePos, valueOn)
             SetDropdownEnabled(percentPos, percentOn)
             font:SetEnabled(on)
+            SetActive(size, on)
             font:GenerateMenu()
         end
     end
     BarSection("health", L.HEALTH_BAR, x)
     BarSection("power", L.POWER_BAR, x + BOX_W + 6)
-    Line(-464)
+    Line(-512)
 
     panel:SetScript("OnShow", Refresh)
 
     local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     reset:SetSize(180, 26)
-    reset:SetPoint("TOPLEFT", x, -480)
+    reset:SetPoint("TOPLEFT", x, -528)
     reset:SetText(L.DEFAULTS)
     reset:SetScript("OnClick", function()
         HealthBarTextForeverDB.showPower = true
