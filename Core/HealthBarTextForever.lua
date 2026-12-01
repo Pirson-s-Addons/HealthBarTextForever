@@ -96,6 +96,9 @@ ns.OUTLINES = { "DEFAULT", "NONE", "OUTLINE", "THICKOUTLINE" }
 -- Color de clase de un personaje jugador; nil para PNJ, mascotas, sin unidad o si
 -- el cliente lo devuelve secreto (no se puede usar como clave de tabla)
 local function Secret(v) return issecretvalue and issecretvalue(v) end
+function ns.ClassFramesLoaded()
+    return C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("ClassFramesForever") or false
+end
 local function PlayerClassColor(unit)
     if not UnitExists(unit) then return end
     local isPlayer = UnitIsPlayer(unit)
@@ -172,7 +175,11 @@ local function ApplyBarColor(entry)
     if entry.kind ~= "health" then return end
     local bar = entry.bar
     local r, g, b
-    if HealthBarTextForeverDB.frames[entry.unit].classBar then r, g, b = PlayerClassColor(entry.unit) end
+    -- Con Class Frames Forever cargado, la barra es suya: los dos tinendo la misma barra se
+    -- repintarian el uno al otro
+    if HealthBarTextForeverDB.frames[entry.unit].classBar and not ns.ClassFramesLoaded() then
+        r, g, b = PlayerClassColor(entry.unit)
+    end
     entry.painting = true
     if r then
         if not entry.barOrig then

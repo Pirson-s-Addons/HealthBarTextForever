@@ -345,7 +345,10 @@ local function CreateDesign()
         function() return selected end, function(unit) selected = unit end, L.EDIT_FRAME_TOOLTIP)
     local classBar = k.Checkbox("HealthBarTextForever_ClassBar", x, -112, L.CLASS_BAR, L.CLASS_BAR_TOOLTIP,
         function(on) Frame().classBar = on end)
-    refreshers[#refreshers + 1] = function() classBar:SetChecked(Frame().classBar) end
+    refreshers[#refreshers + 1] = function()
+        classBar:SetChecked(Frame().classBar)
+        SetActive(classBar, not ns.ClassFramesLoaded()) -- la barra la pinta Class Frames Forever
+    end
     k.Line(-148)
 
     local BOX_W, BOX_H, BOX_Y = 287, 150, -164
