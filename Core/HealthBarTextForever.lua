@@ -79,11 +79,31 @@ ns.LSM = LSM
 LSM:Register("font", "Goodmountain", [[Interface\AddOns\HealthBarTextForever\Art\Fonts\Goodmountain\Goodmountain-Regular.otf]], LSM.LOCALE_BIT_western)
 
 -- Cada barra (vida y poder de cada marco): que valor, si lleva %, y donde va cada uno
+-- Diseno (pestana Diseno): color del texto (el de la plantilla, el de la clase o uno propio),
+-- contorno y sombra; y por marco, la barra de vida con el color de la clase
 local function DefaultBar()
-    return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT", font = "DEFAULT", size = 0 }
+    return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT", font = "DEFAULT", size = 0,
+        color = "DEFAULT", rgb = { r = 1, g = 1, b = 1 }, outline = "DEFAULT", shadow = false }
 end
 function ns.DefaultFrame()
-    return { show = true, hover = false, health = DefaultBar(), power = DefaultBar() }
+    return { show = true, hover = false, classBar = false, health = DefaultBar(), power = DefaultBar() }
+end
+ns.COLOR_MODES = { "DEFAULT", "CLASS", "CUSTOM" }
+-- "DEFAULT" = el contorno de la plantilla
+local OUTLINES = { DEFAULT = true, NONE = "", OUTLINE = "OUTLINE", THICKOUTLINE = "THICKOUTLINE" }
+ns.OUTLINES = { "DEFAULT", "NONE", "OUTLINE", "THICKOUTLINE" }
+
+-- Color de clase de un personaje jugador; nil para PNJ, mascotas, sin unidad o si
+-- el cliente lo devuelve secreto (no se puede usar como clave de tabla)
+local function Secret(v) return issecretvalue and issecretvalue(v) end
+local function PlayerClassColor(unit)
+    if not UnitExists(unit) then return end
+    local isPlayer = UnitIsPlayer(unit)
+    if Secret(isPlayer) or not isPlayer then return end
+    local _, class = UnitClass(unit)
+    if class == nil or Secret(class) then return end
+    local c = (C_ClassColor and C_ClassColor.GetClassColor(class)) or RAID_CLASS_COLORS[class]
+    if c then return c.r, c.g, c.b end
 end
 -- Formato unico de las versiones anteriores: { valor, % }, los dos en el centro
 local LEGACY = { NUMERIC = { "FULL", false }, SHORT = { "SHORT", false }, PERCENT = { "NONE", true }, BOTH = { "FULL", true } }
@@ -131,6 +151,45 @@ end
 
 local Layout
 
+-- Color del texto. "Clase" en un PNJ o mascota deja el de la plantilla.
+local function ApplyTextColor(entry)
+    local cfg, r, g, b = HealthBarTextForeverDB.frames[entry.unit][entry.kind]
+    if cfg.color == "CLASS" then
+        r, g, b = PlayerClassColor(entry.unit)
+    elseif cfg.color == "CUSTOM" then
+        r, g, b = cfg.rgb.r, cfg.rgb.g, cfg.rgb.b
+    end
+    if not r then r, g, b = entry.textColor[1], entry.textColor[2], entry.textColor[3] end
+    entry.valueText:SetTextColor(r, g, b)
+    entry.percentText:SetTextColor(r, g, b)
+end
+
+-- Barra de vida con el color de la clase (solo personajes jugadores). La textura de
+-- Blizzard es verde: se desatura y se tine. Se guarda como estaba para devolverla al
+-- apagar la opcion o al pasar a un PNJ. Si Blizzard le pone otro color, el gancho de
+-- AddBar la vuelve a tenir.
+local function ApplyBarColor(entry)
+    if entry.kind ~= "health" then return end
+    local bar = entry.bar
+    local r, g, b
+    if HealthBarTextForeverDB.frames[entry.unit].classBar then r, g, b = PlayerClassColor(entry.unit) end
+    entry.painting = true
+    if r then
+        if not entry.barOrig then
+            local or_, og, ob, oa = bar:GetStatusBarColor()
+            entry.barOrig = { or_, og, ob, oa, bar.GetStatusBarDesaturated and bar:GetStatusBarDesaturated() }
+        end
+        if bar.SetStatusBarDesaturated then bar:SetStatusBarDesaturated(true) end
+        bar:SetStatusBarColor(r, g, b)
+    elseif entry.barOrig then
+        local o = entry.barOrig
+        entry.barOrig = nil
+        if bar.SetStatusBarDesaturated then bar:SetStatusBarDesaturated(o[5] or false) end
+        bar:SetStatusBarColor(o[1], o[2], o[3], o[4])
+    end
+    entry.painting = false
+end
+
 -- Sin cuentas ni comprobaciones sobre los textos (pueden ser secretos): las
 -- ramas solo miran la configuracion.
 local function Update(entry)
@@ -138,6 +197,9 @@ local function Update(entry)
     -- enciende y apaga: si cambia la barra de debajo, se mudan
     if HostBar(entry) ~= entry.host then return Layout(entry) end
     local valueText, percentText, unit = entry.valueText, entry.percentText, entry.unit
+    -- Con cada cambio de unidad (otro objetivo) cambia la clase
+    ApplyBarColor(entry)
+    ApplyTextColor(entry)
     -- Sin unidad no hay nada que pintar, y con la unidad muerta Blizzard ya pone
     -- su "Muerto" (DeadText, que no se toca) en el centro de la barra. La barra
     -- del jugador no tiene DeadText: ahi se sigue viendo el 0.
@@ -201,9 +263,19 @@ ns.SIZE_MIN, ns.SIZE_MAX = -4, 10
 local function ApplyFont(entry, cfg)
     local file = cfg.font ~= "DEFAULT" and LSM:Fetch("font", cfg.font, true) or entry.font
     local size = math.max(entry.fontSize + cfg.size, 4)
+    local flags = cfg.outline == "DEFAULT" and entry.fontFlags or OUTLINES[cfg.outline]
     for _, text in ipairs({ entry.valueText, entry.percentText }) do
-        if not text:SetFont(file, size, entry.fontFlags) then
-            text:SetFont(entry.font, size, entry.fontFlags)
+        if not text:SetFont(file, size, flags) then
+            text:SetFont(entry.font, size, flags)
+        end
+        -- Sombra negra marcada, o la de la plantilla
+        if cfg.shadow then
+            text:SetShadowColor(0, 0, 0, 1)
+            text:SetShadowOffset(1, -1)
+        else
+            local c = entry.shadowColor
+            text:SetShadowColor(c[1], c[2], c[3], c[4])
+            text:SetShadowOffset(entry.shadowX, entry.shadowY)
         end
     end
 end
@@ -271,6 +343,16 @@ local function AddBar(unit, kind, bar, small, frame, tot)
     bar:HookScript("OnLeave", Hover(false))
     -- Fuente de la plantilla, para volver a ella con "Por defecto"
     entry.font, entry.fontSize, entry.fontFlags = entry.valueText:GetFont()
+    -- Color y sombra de la plantilla, para "Por defecto" y la sombra apagada
+    entry.textColor = { entry.valueText:GetTextColor() }
+    entry.shadowColor = { entry.valueText:GetShadowColor() }
+    entry.shadowX, entry.shadowY = entry.valueText:GetShadowOffset()
+    -- Blizzard vuelve a pintar la barra (cambio de objetivo, reaccion...): se tine otra vez
+    if kind == "health" then
+        hooksecurefunc(bar, "SetStatusBarColor", function()
+            if entry.barOrig and not entry.painting then ApplyBarColor(entry) end
+        end)
+    end
     if small then
         entry.fontSize = 8
         local function Refresh() Update(entry) end
@@ -317,6 +399,7 @@ local function OnEvent(self, event, arg1)
             local f = db.frames[unit] or {}
             if f.show == nil then f.show = true end
             f.hover = f.hover == true
+            f.classBar = f.classBar == true
             local old = LEGACY[f.mode] or LEGACY[db.mode]
             for _, kind in ipairs(KINDS) do
                 local b = f[kind]
@@ -331,6 +414,12 @@ local function OnEvent(self, event, arg1)
                 if type(b.font) ~= "string" then b.font = "DEFAULT" end
                 if type(b.size) ~= "number" then b.size = 0 end
                 b.size = math.min(math.max(math.floor(b.size + 0.5), ns.SIZE_MIN), ns.SIZE_MAX)
+                if b.color ~= "CLASS" and b.color ~= "CUSTOM" then b.color = "DEFAULT" end
+                local c = type(b.rgb) == "table" and b.rgb or {}
+                local function Channel(v) return type(v) == "number" and math.min(math.max(v, 0), 1) or 1 end
+                b.rgb = { r = Channel(c.r), g = Channel(c.g), b = Channel(c.b) }
+                if not OUTLINES[b.outline] then b.outline = "DEFAULT" end
+                b.shadow = b.shadow == true
                 f[kind] = b
             end
             f.mode = nil
