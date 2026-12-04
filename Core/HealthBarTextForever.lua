@@ -18,7 +18,8 @@
 local ADDON_NAME, ns = ...
 
 -- Marcos que se pueden activar y personalizar por separado (clave = unidad)
-local FRAMES = { "player", "pet", "target", "targettarget", "focus", "focustarget" }
+-- "party": los cuatro marcos de grupo clasicos (party1-4) comparten ajustes
+local FRAMES = { "player", "pet", "target", "targettarget", "focus", "focustarget", "party" }
 ns.FRAMES = FRAMES
 local KINDS = { "health", "power" }
 local SCALE = CurveConstants.ScaleTo100
@@ -29,13 +30,13 @@ local SOURCES = {
         value = function(unit) return UnitHealth(unit) end,
         max = function(unit) return UnitHealthMax(unit) end,
         percent = function(unit) return UnitHealthPercent(unit, true, SCALE) end,
-        blizzardTexts = { "HealthBarText", "TextString", "LeftText", "RightText" },
+        blizzardTexts = { "HealthBarText", "TextString", "CenterText", "LeftText", "RightText" },
     },
     power = {
         value = function(unit) return UnitPower(unit) end,
         max = function(unit) return UnitPowerMax(unit) end,
         percent = function(unit) return UnitPowerPercent(unit, nil, false, SCALE) end,
-        blizzardTexts = { "ManaBarText", "TextString", "LeftText", "RightText" },
+        blizzardTexts = { "ManaBarText", "TextString", "CenterText", "LeftText", "RightText" },
     },
 }
 
@@ -114,8 +115,13 @@ local LEGACY = { NUMERIC = { "FULL", false }, SHORT = { "SHORT", false }, PERCEN
 -- Una entrada por barra: { unit, kind, bar, valueText, percentText }
 local bars = {}
 
+-- Ajustes de una barra: los de su marco (party1-4 usan los de "party")
+local function Cfg(entry)
+    return HealthBarTextForeverDB.frames[entry.key]
+end
+
 local function IsEnabled(entry)
-    return HealthBarTextForeverDB.frames[entry.unit].show and (entry.kind == "health" or HealthBarTextForeverDB.showPower)
+    return Cfg(entry).show and (entry.kind == "health" or HealthBarTextForeverDB.showPower)
 end
 
 -- ClassicUI Forever deja invisibles (alpha 0) las barras de Blizzard, y con ellas
@@ -156,7 +162,7 @@ local Layout
 
 -- Color del texto. "Clase" en un PNJ o mascota deja el de la plantilla.
 local function ApplyTextColor(entry)
-    local cfg, r, g, b = HealthBarTextForeverDB.frames[entry.unit][entry.kind]
+    local cfg, r, g, b = Cfg(entry)[entry.kind]
     if cfg.color == "CLASS" then
         r, g, b = PlayerClassColor(entry.unit)
     elseif cfg.color == "CUSTOM" then
@@ -177,7 +183,7 @@ local function ApplyBarColor(entry)
     local r, g, b
     -- Con Class Frames Forever cargado, la barra es suya: los dos tinendo la misma barra se
     -- repintarian el uno al otro
-    if HealthBarTextForeverDB.frames[entry.unit].classBar and not ns.ClassFramesLoaded() then
+    if Cfg(entry).classBar and not ns.ClassFramesLoaded() then
         r, g, b = PlayerClassColor(entry.unit)
     end
     entry.painting = true
@@ -215,7 +221,7 @@ local function Update(entry)
         percentText:SetText("")
         return
     end
-    local cfg = HealthBarTextForeverDB.frames[unit][entry.kind]
+    local cfg = Cfg(entry)[entry.kind]
     local src, value = SOURCES[entry.kind], VALUES[cfg.value]
     if value and cfg.percent and cfg.valuePos == cfg.percentPos then
         -- En el mismo sitio, una sola linea: "86% 1.203 / 1.500"
@@ -254,7 +260,7 @@ local function GamepadUI()
 end
 
 local function ApplyHover(entry)
-    local alpha = (entry.hovered or GamepadUI() or not HealthBarTextForeverDB.frames[entry.unit].hover) and 1 or 0
+    local alpha = (entry.hovered or GamepadUI() or not Cfg(entry).hover) and 1 or 0
     entry.valueText:SetAlpha(alpha)
     entry.percentText:SetAlpha(alpha)
 end
@@ -315,7 +321,7 @@ Layout = function(entry)
         entry.valueText:SetParent(parent)
         entry.percentText:SetParent(parent)
     end
-    local cfg = HealthBarTextForeverDB.frames[entry.unit][entry.kind]
+    local cfg = Cfg(entry)[entry.kind]
     Place(entry.valueText, bar, cfg.valuePos)
     Place(entry.percentText, bar, cfg.percentPos)
     ApplyFont(entry, cfg)
@@ -335,7 +341,7 @@ ns.UpdateAll = UpdateAll -- el panel de opciones (UI/Options.lua) lo llama al ca
 -- frame: el marco de unidad, para encontrar las barras de ClassicUI (tot: es un totFrame)
 local function AddBar(unit, kind, bar, small, frame, tot)
     if not bar then return end
-    local entry = { unit = unit, kind = kind, bar = bar, frame = frame, tot = tot, parent = bar,
+    local entry = { unit = unit, key = unit:match("^party%d$") and "party" or unit, kind = kind, bar = bar, frame = frame, tot = tot, parent = bar,
         valueText = bar:CreateFontString(nil, "OVERLAY", "TextStatusBarText"),
         percentText = bar:CreateFontString(nil, "OVERLAY", "TextStatusBarText") }
     bars[#bars + 1] = entry
@@ -441,6 +447,15 @@ local function OnEvent(self, event, arg1)
         AddBar("pet", "power", PetFrameManaBar, true)
         AddUnitFrame("target", TargetFrame)
         AddUnitFrame("focus", FocusFrame)
+        -- Grupo (marcos clasicos, no los de estilo banda): barras de 70x10 como la mascota,
+        -- asi que el texto sigue a la barra (OnValueChanged)
+        for i = 1, 4 do
+            local m = PartyFrame and PartyFrame["MemberFrame" .. i]
+            if m then
+                AddBar("party" .. i, "health", m.HealthBarContainer and m.HealthBarContainer.HealthBar, true, m)
+                AddBar("party" .. i, "power", m.ManaBar, true, m)
+            end
+        end
         self:UnregisterEvent("ADDON_LOADED")
         UpdateAll()
     elseif event == "PLAYER_TARGET_CHANGED" then
@@ -451,6 +466,8 @@ local function OnEvent(self, event, arg1)
         UpdateUnit("focustarget")
     elseif event == "UNIT_PET" then
         UpdateUnit("pet")
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        for i = 1, 4 do UpdateUnit("party" .. i) end
     elseif event == "PLAYER_ENTERING_WORLD" then
         UpdateAll()
     elseif event == "UNIT_TARGET" then
@@ -470,6 +487,7 @@ frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_TARGET_CHANGED")
 frame:RegisterEvent("PLAYER_FOCUS_CHANGED")
+frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 frame:RegisterUnitEvent("UNIT_PET", "player")
 -- RegisterUnitEvent admite dos unidades por marco: el foco va en otro
 local focusEvents = CreateFrame("Frame")
