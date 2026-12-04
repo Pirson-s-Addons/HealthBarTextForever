@@ -41,6 +41,7 @@ El valor y el porcentaje van cada uno donde quieras: **izquierda**, **centro** o
 - Por marco y por barra: la fuente de sus textos. La lista tiene las fuentes del juego, Goodmountain (incluida) y las que añadan otros addons con LibSharedMedia (SharedMedia, Details, ElvUI...), cada una escrita con su propio aspecto, y su tamaño.
 - Pestaña **Diseño**, por marco y por barra: color del texto (el de siempre, el color de la clase del personaje o uno a tu gusto con el selector de color), contorno (por defecto, ninguno, fino o grueso) y sombra opcional.
 - Barra de vida con el color de clase, por marco y desactivada por defecto: la barra de vida toma el color de la clase de los jugadores; los PNJ y las mascotas mantienen el color de Blizzard.
+- **Aplicar a...**: copia los ajustes de un marco en los marcos que marques, de un clic.
 - Texto opcional en las barras de poder (activado por defecto). Si lo desactivas, esas barras vuelven al comportamiento de Blizzard.
 - El texto se oculta cuando no hay unidad o está muerta, así nunca tapa el "Muerto" del propio juego.
 - Ligero, sin librerías. Los ajustes están en el panel del propio juego: **Opciones → AddOns**.

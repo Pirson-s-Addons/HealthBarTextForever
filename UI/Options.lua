@@ -296,6 +296,37 @@ local function CreateGeneral()
         ns.UpdateAll()
     end)
 
+    -- "Aplicar a...": menu con una casilla por cada otro marco (todas marcadas de
+    -- entrada) y "Aplicar", que copia los ajustes del marco que se edita (mostrar, al
+    -- pasar el raton y las dos barras) en los marcados
+    local applyTo = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    applyTo:SetSize(180, 26)
+    applyTo:SetPoint("LEFT", reset, "RIGHT", 10, 0)
+    applyTo:SetText(L.APPLY_TO)
+    AddTooltip(applyTo, L.APPLY_TO_TOOLTIP)
+    local skip = {} -- marcos desmarcados en el menu (se recuerda mientras dure la sesion)
+    applyTo:SetScript("OnClick", function(self)
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            for _, unit in ipairs(ns.FRAMES) do
+                if unit ~= selected then
+                    root:CreateCheckbox(L["FRAME_" .. unit:upper()],
+                        function() return not skip[unit] end,
+                        function() skip[unit] = not skip[unit] or nil end)
+                end
+            end
+            root:CreateDivider()
+            root:CreateButton(L.APPLY, function()
+                for _, unit in ipairs(ns.FRAMES) do
+                    if unit ~= selected and not skip[unit] then
+                        HealthBarTextForeverDB.frames[unit] = CopyTable(Frame())
+                    end
+                end
+                Refresh()
+                ns.UpdateAll()
+            end)
+        end)
+    end)
+
     return panel
 end
 
