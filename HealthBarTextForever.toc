@@ -1,5 +1,5 @@
 ## Interface: 16001
-## Version: 1.15
+## Version: 1.16
 ## Author: Pirson
 ## IconTexture: Interface\AddOns\HealthBarTextForever\img\icon_htf
 ## Title: |cffd597ffHealth Bar Text Forever|r
@@ -95,7 +95,7 @@
 ## Notes-thTH: |cFF33CCFFแสดงพลังชีวิตและพลังงานบนกรอบผู้เล่น สัตว์เลี้ยง และเป้าหมายตลอดเวลา: ค่า เปอร์เซ็นต์ แบบย่อ หรือทั้งสองแบบ|r
 ## Notes-viVN: |cFF33CCFFLuôn hiện máu và năng lượng trên khung người chơi, thú cưng và mục tiêu: giá trị, phần trăm, rút gọn hoặc cả hai.|r
 
-## SavedVariables: HealthBarTextForeverDB
+## SavedVariables: HealthBarTextForeverProfiles, HealthBarTextForeverDB
 ## OptionalDeps: HealthTextForever
 ## X-Curse-Project-ID: 1700978
 ## X-Wago-ID: aNerpX62

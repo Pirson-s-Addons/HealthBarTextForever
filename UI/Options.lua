@@ -33,16 +33,16 @@ local function SetActive(region, on)
     region:SetAlpha(on and 1 or 0.5)
 end
 
-local function CreateGeneral()
+-- Panel vacio con los controles que comparten General y Diseno. Cada control se
+-- repinta con Refresh (al abrir el panel y tras cada cambio).
+local function NewPanel()
     local panel = CreateFrame("Frame")
     panel:Hide()
     local x = 16
-    local selected = "player" -- marco que se esta editando
     local refreshers = {}
     local function Refresh()
         for _, refresh in ipairs(refreshers) do refresh() end
     end
-    local function Frame() return HealthBarTextForeverDB.frames[selected] end
 
     -- Desplegable que guarda su valor con set() y repinta el panel y las barras
     local function Dropdown(name, dx, y, width, keys, label, get, set, tooltip)
@@ -92,17 +92,48 @@ local function CreateGeneral()
         line:SetPoint("TOPLEFT", x, y)
     end
 
-    Label(x, -16, L.OPTIONS_TITLE, "GameFontNormalLarge")
+    -- Recuadro: fondo oscuro con borde fino, en texturas del propio panel (quedan por
+    -- debajo de los controles)
+    local function Box(bx, by, w, h)
+        local bg = panel:CreateTexture(nil, "BACKGROUND")
+        bg:SetColorTexture(0, 0, 0, 0.3)
+        bg:SetPoint("TOPLEFT", bx, by)
+        bg:SetSize(w, h)
+        local edges = { { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 },
+            { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }
+        for _, e in ipairs(edges) do
+            local line = panel:CreateTexture(nil, "BORDER")
+            line:SetColorTexture(1, 1, 1, 0.15)
+            line:SetPoint(e[1], bg, e[1])
+            line:SetPoint(e[2], bg, e[2])
+            if e[3] == 0 then line:SetHeight(e[4]) else line:SetWidth(e[3]) end
+        end
+    end
 
-    local logo = panel:CreateTexture(nil, "ARTWORK")
-    logo:SetSize(110, 110)
-    logo:SetPoint("TOPRIGHT", -38, -5)
-    logo:SetTexture(LOGO)
+    -- Titulo, logo y version, iguales en los dos paneles
+    local function Header()
+        Label(x, -16, L.OPTIONS_TITLE, "GameFontNormalLarge")
+        local logo = panel:CreateTexture(nil, "ARTWORK")
+        logo:SetSize(110, 110)
+        logo:SetPoint("TOPRIGHT", -38, -5)
+        logo:SetTexture(LOGO)
+        local version = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+        version:SetPoint("TOP", logo, "BOTTOM", 0, -2)
+        version:SetText("v" .. (C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version") or "?"))
+    end
+    panel:SetScript("OnShow", Refresh)
+    return panel, { x = x, refreshers = refreshers, Refresh = Refresh, Dropdown = Dropdown, Checkbox = Checkbox,
+        Label = Label, Line = Line, Box = Box, Header = Header }
+end
 
-    local version = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-    version:SetPoint("TOP", logo, "BOTTOM", 0, -2)
-    version:SetText("v" .. (C_AddOns.GetAddOnMetadata(ADDON_NAME, "Version") or "?"))
+local function CreateGeneral()
+    local panel, k = NewPanel()
+    local x, refreshers, Refresh = k.x, k.refreshers, k.Refresh
+    local Dropdown, Checkbox, Label, Line, Box = k.Dropdown, k.Checkbox, k.Label, k.Line, k.Box
+    local selected = "player" -- marco que se esta editando
+    local function Frame() return HealthBarTextForeverDB.frames[selected] end
 
+    k.Header()
     Label(x, -56, HEADER .. L.GENERAL_HEADER .. "|r", "GameFontNormal")
     local power = Checkbox("HealthBarTextForever_ShowPowerCB", x, -81, L.SHOW_POWER, L.SHOW_POWER_TOOLTIP,
         function(on) HealthBarTextForeverDB.showPower = on end)
@@ -124,24 +155,6 @@ local function CreateGeneral()
         show:SetChecked(Frame().show)
         hover:SetChecked(Frame().hover)
         SetActive(hover, Frame().show)
-    end
-
-    -- Recuadro: fondo oscuro con borde fino, en texturas del propio panel (quedan por
-    -- debajo de los controles)
-    local function Box(bx, by, w, h)
-        local bg = panel:CreateTexture(nil, "BACKGROUND")
-        bg:SetColorTexture(0, 0, 0, 0.3)
-        bg:SetPoint("TOPLEFT", bx, by)
-        bg:SetSize(w, h)
-        local edges = { { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 },
-            { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }
-        for _, e in ipairs(edges) do
-            local line = panel:CreateTexture(nil, "BORDER")
-            line:SetColorTexture(1, 1, 1, 0.15)
-            line:SetPoint(e[1], bg, e[1])
-            line:SetPoint(e[2], bg, e[2])
-            if e[3] == 0 then line:SetHeight(e[4]) else line:SetWidth(e[3]) end
-        end
     end
 
     -- Cada fuente de la lista, escrita con ella. El menu de Blizzard prohibe SetFont en
@@ -270,8 +283,6 @@ local function CreateGeneral()
     BarSection("power", L.POWER_BAR, x + BOX_W + 6)
     Line(-512)
 
-    panel:SetScript("OnShow", Refresh)
-
     local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     reset:SetSize(180, 26)
     reset:SetPoint("TOPLEFT", x, -528)
@@ -319,6 +330,236 @@ local function CreateGeneral()
     return panel
 end
 
+-- Muestra de color que abre el selector de Blizzard. Cancelar devuelve el color de antes.
+local function ColorSwatch(panel, dx, y, get, set, refreshers)
+    local swatch = CreateFrame("Button", nil, panel)
+    swatch:SetSize(22, 22)
+    swatch:SetPoint("TOPLEFT", dx, y)
+    local border = swatch:CreateTexture(nil, "BACKGROUND")
+    border:SetAllPoints()
+    border:SetColorTexture(1, 1, 1, 0.6)
+    local fill = swatch:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 2, -2)
+    fill:SetPoint("BOTTOMRIGHT", -2, 2)
+    local function Paint() local c = get() fill:SetColorTexture(c.r, c.g, c.b) end
+    local function Apply(r, g, b)
+        set(r, g, b)
+        Paint()
+        ns.UpdateAll()
+    end
+    swatch:SetScript("OnClick", function()
+        local c = get()
+        ColorPickerFrame:SetupColorPickerAndShow({
+            r = c.r, g = c.g, b = c.b, hasOpacity = false,
+            swatchFunc = function() Apply(ColorPickerFrame:GetColorRGB()) end,
+            cancelFunc = function(prev) Apply(prev.r, prev.g, prev.b) end,
+        })
+    end)
+    AddTooltip(swatch, L.COLOR_PICK_TOOLTIP)
+    refreshers[#refreshers + 1] = Paint
+    return swatch
+end
+
+-- Diseno: por marco, la barra de vida con el color de clase y, por barra, el color,
+-- el contorno y la sombra del texto
+local function CreateDesign()
+    local panel, k = NewPanel()
+    local x, refreshers = k.x, k.refreshers
+    local selected = "player"
+    local function Frame() return HealthBarTextForeverDB.frames[selected] end
+
+    k.Header()
+    k.Label(x, -56, HEADER .. L.FRAMES_HEADER .. "|r", "GameFontNormal")
+    k.Label(x, -86, L.EDIT_FRAME)
+    k.Dropdown("HealthBarTextForever_DesignFrame", x + 130, -78, 180, ns.FRAMES,
+        function(unit) return L["FRAME_" .. unit:upper()] end,
+        function() return selected end, function(unit) selected = unit end, L.EDIT_FRAME_TOOLTIP)
+    local classBar = k.Checkbox("HealthBarTextForever_ClassBar", x, -112, L.CLASS_BAR, L.CLASS_BAR_TOOLTIP,
+        function(on) Frame().classBar = on end)
+    refreshers[#refreshers + 1] = function()
+        classBar:SetChecked(Frame().classBar)
+        SetActive(classBar, not ns.ClassFramesLoaded()) -- la barra la pinta Class Frames Forever
+    end
+    k.Line(-148)
+
+    local BOX_W, BOX_H, BOX_Y = 287, 150, -164
+    local function BarSection(kind, title, bx)
+        local function Bar() return Frame()[kind] end
+        local name = "HealthBarTextForever_Design_" .. kind
+        k.Box(bx, BOX_Y, BOX_W, BOX_H)
+        local header = k.Label(bx + 12, BOX_Y - 12, title, "GameFontNormal")
+        local colorLabel = k.Label(bx + 12, BOX_Y - 42, L.TEXT_COLOR)
+        local color = k.Dropdown(name .. "_Color", bx + 76, BOX_Y - 34, 120, ns.COLOR_MODES,
+            function(key) return L["COLOR_" .. key] end,
+            function() return Bar().color end, function(key) Bar().color = key end, L.TEXT_COLOR_TOOLTIP)
+        local swatch = ColorSwatch(panel, bx + 240, BOX_Y - 36,
+            function() return Bar().rgb end, function(r, g, b) Bar().rgb = { r = r, g = g, b = b } end, refreshers)
+        local outlineLabel = k.Label(bx + 12, BOX_Y - 74, L.OUTLINE)
+        local outline = k.Dropdown(name .. "_Outline", bx + 76, BOX_Y - 66, 155, ns.OUTLINES,
+            function(key) return L["OUTLINE_" .. key] end,
+            function() return Bar().outline end, function(key) Bar().outline = key end, L.OUTLINE_TOOLTIP)
+        local shadow = k.Checkbox(name .. "_Shadow", bx + 8, BOX_Y - 100, L.SHADOW, L.SHADOW_TOOLTIP,
+            function(on) Bar().shadow = on end)
+        _G[shadow:GetName() .. "Text"]:SetFontObject("GameFontHighlight")
+
+        -- Atenuado como en General: marco apagado o, en el poder, barras de poder apagadas
+        refreshers[#refreshers + 1] = function()
+            local on = Frame().show and (kind == "health" or HealthBarTextForeverDB.showPower)
+            shadow:SetChecked(Bar().shadow)
+            for _, region in ipairs({ header, colorLabel, outlineLabel, shadow }) do SetActive(region, on) end
+            SetDropdownEnabled(color, on)
+            SetDropdownEnabled(outline, on)
+            SetActive(swatch, on and Bar().color == "CUSTOM")
+        end
+    end
+    BarSection("health", L.HEALTH_BAR, x)
+    BarSection("power", L.POWER_BAR, x + BOX_W + 6)
+    return panel
+end
+
+-- Perfiles, con las mismas piezas que AceDBOptions (las de Details, HandyNotes, Decursive...)
+-- para que resulte familiar: perfil en uso, nuevo, copiar de, restablecer y borrar.
+-- Lo que no se puede deshacer pide confirmacion. Los perfiles son de la cuenta y
+-- cada personaje recuerda el suyo.
+local function ProfileLabel(name) return name == ns.DEFAULT_PROFILE and L.PROFILE_DEFAULT or name end
+
+StaticPopupDialogs.HEALTHBARTEXTFOREVER_CONFIRM = {
+    text = "%s",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, data) data() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+local function Confirm(text, onAccept)
+    StaticPopup_Show("HEALTHBARTEXTFOREVER_CONFIRM", text, nil, onAccept)
+end
+
+local function CreateProfiles()
+    local panel, k = NewPanel()
+    local x, refreshers, Refresh = k.x, k.refreshers, k.Refresh
+
+    -- Desplegable de perfiles: list() da los nombres, pick(nombre) actua, text() lo que se ve cerrado
+    local function ProfileDropdown(name, dx, y, list, pick, text, tooltip)
+        local dropdown = CreateFrame("Frame", name, panel, "UIDropDownMenuTemplate")
+        dropdown:SetPoint("TOPLEFT", dx, y)
+        UIDropDownMenu_SetWidth(dropdown, 180)
+        AddTooltip(dropdown, tooltip)
+        UIDropDownMenu_Initialize(dropdown, function()
+            for _, profile in ipairs(list()) do
+                local info = UIDropDownMenu_CreateInfo()
+                info.text = ProfileLabel(profile)
+                info.checked = profile == ns.CurrentProfile()
+                info.func = function() pick(profile) end
+                UIDropDownMenu_AddButton(info)
+            end
+        end)
+        refreshers[#refreshers + 1] = function()
+            UIDropDownMenu_SetText(dropdown, text())
+            SetDropdownEnabled(dropdown, #list() > 0)
+        end
+        return dropdown
+    end
+    -- Todos menos el actual (y, si se pide, menos el de por defecto)
+    local function Others(withDefault)
+        return function()
+            local names = {}
+            for _, profile in ipairs(ns.ProfileNames()) do
+                if profile ~= ns.CurrentProfile() and (withDefault or profile ~= ns.DEFAULT_PROFILE) then
+                    names[#names + 1] = profile
+                end
+            end
+            return names
+        end
+    end
+    local function Description(y, text)
+        local fs = k.Label(x, y, text, "GameFontHighlightSmall")
+        fs:SetWidth(440)
+        fs:SetJustifyH("LEFT")
+    end
+
+    k.Header()
+    k.Label(x, -56, HEADER .. L.PROFILES .. "|r", "GameFontNormal")
+    Description(-78, L.PROFILES_DESC)
+
+    -- Perfil en uso
+    k.Label(x, -126, L.PROFILE_CURRENT)
+    ProfileDropdown("HealthBarTextForever_ProfileCurrent", x + 150, -118, ns.ProfileNames,
+        function(profile) ns.SetProfile(profile) Refresh() end,
+        function() return ProfileLabel(ns.CurrentProfile()) end, L.PROFILE_CURRENT_TOOLTIP)
+    k.Line(-160)
+
+    -- Nuevo: con los ajustes que tienes ahora
+    k.Label(x, -176, HEADER .. L.PROFILE_NEW .. "|r", "GameFontNormal")
+    Description(-196, L.PROFILE_NEW_DESC)
+    local input = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+    input:SetSize(200, 22)
+    input:SetPoint("TOPLEFT", x + 6, -222)
+    input:SetAutoFocus(false)
+    input:SetMaxLetters(32)
+    AddTooltip(input, L.PROFILE_NEW_TOOLTIP)
+    local create = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    create:SetSize(100, 24)
+    create:SetPoint("LEFT", input, "RIGHT", 10, 0)
+    create:SetText(L.PROFILE_CREATE)
+    local status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    status:SetPoint("LEFT", create, "RIGHT", 10, 0)
+    local function Name() return strtrim(input:GetText() or "") end
+    local function UpdateCreate()
+        local name = Name()
+        local taken = name ~= "" and HealthBarTextForeverProfiles.profiles[name] ~= nil
+        create:SetEnabled(name ~= "" and not taken)
+        status:SetText(taken and ("|cffff4040" .. L.PROFILE_EXISTS .. "|r") or "")
+    end
+    local function Create()
+        if not create:IsEnabled() then return end
+        local name = Name()
+        ns.NewProfile(name)
+        input:SetText("")
+        input:ClearFocus()
+        Refresh()
+        status:SetText("|cff40ff40" .. format(L.PROFILE_CREATED, name) .. "|r")
+    end
+    create:SetScript("OnClick", Create)
+    input:SetScript("OnEnterPressed", Create)
+    input:SetScript("OnEscapePressed", input.ClearFocus)
+    input:SetScript("OnTextChanged", UpdateCreate)
+    refreshers[#refreshers + 1] = UpdateCreate
+    k.Line(-258)
+
+    -- Copiar de otro perfil en el actual
+    k.Label(x, -274, HEADER .. L.PROFILE_COPY .. "|r", "GameFontNormal")
+    Description(-294, L.PROFILE_COPY_DESC)
+    ProfileDropdown("HealthBarTextForever_ProfileCopy", x - 10, -312, Others(true),
+        function(profile)
+            Confirm(format(L.PROFILE_COPY_CONFIRM, ProfileLabel(profile), ProfileLabel(ns.CurrentProfile())),
+                function() ns.CopyProfile(profile) Refresh() end)
+        end,
+        function() return L.PROFILE_PICK end, L.PROFILE_COPY_TOOLTIP)
+    k.Line(-352)
+
+    -- Restablecer el actual y borrar otros
+    k.Label(x, -368, HEADER .. L.PROFILE_MANAGE .. "|r", "GameFontNormal")
+    local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    reset:SetSize(180, 26)
+    reset:SetPoint("TOPLEFT", x, -392)
+    reset:SetText(L.PROFILE_RESET)
+    AddTooltip(reset, L.PROFILE_RESET_TOOLTIP)
+    reset:SetScript("OnClick", function()
+        Confirm(format(L.PROFILE_RESET_CONFIRM, ProfileLabel(ns.CurrentProfile())),
+            function() ns.ResetProfile() Refresh() end)
+    end)
+    k.Label(x, -436, L.PROFILE_DELETE)
+    ProfileDropdown("HealthBarTextForever_ProfileDelete", x + 150, -428, Others(false),
+        function(profile)
+            Confirm(format(L.PROFILE_DELETE_CONFIRM, profile), function() ns.DeleteProfile(profile) Refresh() end)
+        end,
+        function() return L.PROFILE_PICK end, L.PROFILE_DELETE_TOOLTIP)
+    return panel
+end
+
 function ns.CreateOptions()
     local root = ns.CreateAbout({
         name = "Health Bar Text Forever",
@@ -330,6 +571,8 @@ function ns.CreateOptions()
         commands = { { "/htf", L.CMD_OPEN } },
     })
     local general = Settings.RegisterCanvasLayoutSubcategory(root, CreateGeneral(), L.GENERAL)
+    Settings.RegisterCanvasLayoutSubcategory(root, CreateDesign(), L.DESIGN)
+    Settings.RegisterCanvasLayoutSubcategory(root, CreateProfiles(), L.PROFILES)
 
     SLASH_HEALTHBARTEXTFOREVER1 = "/htf"
     SlashCmdList.HEALTHBARTEXTFOREVER = function() Settings.OpenToCategory(general:GetID()) end
