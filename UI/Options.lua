@@ -417,6 +417,149 @@ local function CreateDesign()
     return panel
 end
 
+-- Perfiles, con las mismas piezas que AceDBOptions (las de Details, HandyNotes, Decursive...)
+-- para que resulte familiar: perfil en uso, nuevo, copiar de, restablecer y borrar.
+-- Lo que no se puede deshacer pide confirmacion. Los perfiles son de la cuenta y
+-- cada personaje recuerda el suyo.
+local function ProfileLabel(name) return name == ns.DEFAULT_PROFILE and L.PROFILE_DEFAULT or name end
+
+StaticPopupDialogs.HEALTHBARTEXTFOREVER_CONFIRM = {
+    text = "%s",
+    button1 = YES,
+    button2 = NO,
+    OnAccept = function(_, data) data() end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+    preferredIndex = 3,
+}
+local function Confirm(text, onAccept)
+    StaticPopup_Show("HEALTHBARTEXTFOREVER_CONFIRM", text, nil, onAccept)
+end
+
+local function CreateProfiles()
+    local panel, k = NewPanel()
+    local x, refreshers, Refresh = k.x, k.refreshers, k.Refresh
+
+    -- Desplegable de perfiles: list() da los nombres, pick(nombre) actua, text() lo que se ve cerrado
+    local function ProfileDropdown(name, dx, y, list, pick, text, tooltip)
+        local dropdown = CreateFrame("Frame", name, panel, "UIDropDownMenuTemplate")
+        dropdown:SetPoint("TOPLEFT", dx, y)
+        UIDropDownMenu_SetWidth(dropdown, 180)
+        AddTooltip(dropdown, tooltip)
+        UIDropDownMenu_Initialize(dropdown, function()
+            for _, profile in ipairs(list()) do
+                local info = UIDropDownMenu_CreateInfo()
+                info.text = ProfileLabel(profile)
+                info.checked = profile == ns.CurrentProfile()
+                info.func = function() pick(profile) end
+                UIDropDownMenu_AddButton(info)
+            end
+        end)
+        refreshers[#refreshers + 1] = function()
+            UIDropDownMenu_SetText(dropdown, text())
+            SetDropdownEnabled(dropdown, #list() > 0)
+        end
+        return dropdown
+    end
+    -- Todos menos el actual (y, si se pide, menos el de por defecto)
+    local function Others(withDefault)
+        return function()
+            local names = {}
+            for _, profile in ipairs(ns.ProfileNames()) do
+                if profile ~= ns.CurrentProfile() and (withDefault or profile ~= ns.DEFAULT_PROFILE) then
+                    names[#names + 1] = profile
+                end
+            end
+            return names
+        end
+    end
+    local function Description(y, text)
+        local fs = k.Label(x, y, text, "GameFontHighlightSmall")
+        fs:SetWidth(440)
+        fs:SetJustifyH("LEFT")
+    end
+
+    k.Header()
+    k.Label(x, -56, HEADER .. L.PROFILES .. "|r", "GameFontNormal")
+    Description(-78, L.PROFILES_DESC)
+
+    -- Perfil en uso
+    k.Label(x, -126, L.PROFILE_CURRENT)
+    ProfileDropdown("HealthBarTextForever_ProfileCurrent", x + 150, -118, ns.ProfileNames,
+        function(profile) ns.SetProfile(profile) Refresh() end,
+        function() return ProfileLabel(ns.CurrentProfile()) end, L.PROFILE_CURRENT_TOOLTIP)
+    k.Line(-160)
+
+    -- Nuevo: con los ajustes que tienes ahora
+    k.Label(x, -176, HEADER .. L.PROFILE_NEW .. "|r", "GameFontNormal")
+    Description(-196, L.PROFILE_NEW_DESC)
+    local input = CreateFrame("EditBox", nil, panel, "InputBoxTemplate")
+    input:SetSize(200, 22)
+    input:SetPoint("TOPLEFT", x + 6, -222)
+    input:SetAutoFocus(false)
+    input:SetMaxLetters(32)
+    AddTooltip(input, L.PROFILE_NEW_TOOLTIP)
+    local create = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    create:SetSize(100, 24)
+    create:SetPoint("LEFT", input, "RIGHT", 10, 0)
+    create:SetText(L.PROFILE_CREATE)
+    local status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+    status:SetPoint("LEFT", create, "RIGHT", 10, 0)
+    local function Name() return strtrim(input:GetText() or "") end
+    local function UpdateCreate()
+        local name = Name()
+        local taken = name ~= "" and HealthBarTextForeverProfiles.profiles[name] ~= nil
+        create:SetEnabled(name ~= "" and not taken)
+        status:SetText(taken and ("|cffff4040" .. L.PROFILE_EXISTS .. "|r") or "")
+    end
+    local function Create()
+        if not create:IsEnabled() then return end
+        local name = Name()
+        ns.NewProfile(name)
+        input:SetText("")
+        input:ClearFocus()
+        Refresh()
+        status:SetText("|cff40ff40" .. format(L.PROFILE_CREATED, name) .. "|r")
+    end
+    create:SetScript("OnClick", Create)
+    input:SetScript("OnEnterPressed", Create)
+    input:SetScript("OnEscapePressed", input.ClearFocus)
+    input:SetScript("OnTextChanged", UpdateCreate)
+    refreshers[#refreshers + 1] = UpdateCreate
+    k.Line(-258)
+
+    -- Copiar de otro perfil en el actual
+    k.Label(x, -274, HEADER .. L.PROFILE_COPY .. "|r", "GameFontNormal")
+    Description(-294, L.PROFILE_COPY_DESC)
+    ProfileDropdown("HealthBarTextForever_ProfileCopy", x - 10, -312, Others(true),
+        function(profile)
+            Confirm(format(L.PROFILE_COPY_CONFIRM, ProfileLabel(profile), ProfileLabel(ns.CurrentProfile())),
+                function() ns.CopyProfile(profile) Refresh() end)
+        end,
+        function() return L.PROFILE_PICK end, L.PROFILE_COPY_TOOLTIP)
+    k.Line(-352)
+
+    -- Restablecer el actual y borrar otros
+    k.Label(x, -368, HEADER .. L.PROFILE_MANAGE .. "|r", "GameFontNormal")
+    local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    reset:SetSize(180, 26)
+    reset:SetPoint("TOPLEFT", x, -392)
+    reset:SetText(L.PROFILE_RESET)
+    AddTooltip(reset, L.PROFILE_RESET_TOOLTIP)
+    reset:SetScript("OnClick", function()
+        Confirm(format(L.PROFILE_RESET_CONFIRM, ProfileLabel(ns.CurrentProfile())),
+            function() ns.ResetProfile() Refresh() end)
+    end)
+    k.Label(x, -436, L.PROFILE_DELETE)
+    ProfileDropdown("HealthBarTextForever_ProfileDelete", x + 150, -428, Others(false),
+        function(profile)
+            Confirm(format(L.PROFILE_DELETE_CONFIRM, profile), function() ns.DeleteProfile(profile) Refresh() end)
+        end,
+        function() return L.PROFILE_PICK end, L.PROFILE_DELETE_TOOLTIP)
+    return panel
+end
+
 function ns.CreateOptions()
     local root = ns.CreateAbout({
         name = "Health Bar Text Forever",
@@ -429,6 +572,7 @@ function ns.CreateOptions()
     })
     local general = Settings.RegisterCanvasLayoutSubcategory(root, CreateGeneral(), L.GENERAL)
     Settings.RegisterCanvasLayoutSubcategory(root, CreateDesign(), L.DESIGN)
+    Settings.RegisterCanvasLayoutSubcategory(root, CreateProfiles(), L.PROFILES)
 
     SLASH_HEALTHBARTEXTFOREVER1 = "/htf"
     SlashCmdList.HEALTHBARTEXTFOREVER = function() Settings.OpenToCategory(general:GetID()) end

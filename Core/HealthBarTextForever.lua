@@ -395,69 +395,150 @@ local UNIT_EVENTS = {
 }
 local HEALTH_EVENTS = { UNIT_HEALTH = true, UNIT_MAXHEALTH = true }
 
+-- Completa y corrige los ajustes de un perfil (tambien los de versiones anteriores)
+local function Normalize(db)
+    if db.showPower == nil then db.showPower = true end
+    -- Cada marco con su interruptor y, por barra (vida y poder), que valor
+    -- muestra, si lleva % y donde va cada uno. Las versiones anteriores
+    -- guardaban un formato por marco (f.mode) o uno para todos (db.mode):
+    -- se convierte con los dos textos en el centro, como se veia.
+    db.frames = db.frames or {}
+    for _, unit in ipairs(FRAMES) do
+        local f = db.frames[unit] or {}
+        if f.show == nil then f.show = true end
+        f.hover = f.hover == true
+        f.classBar = f.classBar == true
+        local old = LEGACY[f.mode] or LEGACY[db.mode]
+        for _, kind in ipairs(KINDS) do
+            local b = f[kind]
+            if type(b) ~= "table" then
+                b = old and { value = old[1], valuePos = "CENTER", percent = old[2], percentPos = "CENTER" } or DefaultBar()
+            end
+            if not VALUES[b.value] and b.value ~= "NONE" then b.value = "FULL" end
+            if not ANCHORS[b.valuePos] then b.valuePos = "CENTER" end
+            if not ANCHORS[b.percentPos] then b.percentPos = "LEFT" end
+            b.percent = b.percent == true
+            -- Una fuente aun sin registrar se guarda: su addon puede cargar despues
+            if type(b.font) ~= "string" then b.font = "DEFAULT" end
+            if type(b.size) ~= "number" then b.size = 0 end
+            b.size = math.min(math.max(math.floor(b.size + 0.5), ns.SIZE_MIN), ns.SIZE_MAX)
+            if b.color ~= "CLASS" and b.color ~= "CUSTOM" then b.color = "DEFAULT" end
+            local c = type(b.rgb) == "table" and b.rgb or {}
+            local function Channel(v) return type(v) == "number" and math.min(math.max(v, 0), 1) or 1 end
+            b.rgb = { r = Channel(c.r), g = Channel(c.g), b = Channel(c.b) }
+            if not OUTLINES[b.outline] then b.outline = "DEFAULT" end
+            b.shadow = b.shadow == true
+            f[kind] = b
+        end
+        f.mode = nil
+        db.frames[unit] = f
+    end
+    db.mode = nil
+end
+
+-- Perfiles: HealthBarTextForeverProfiles (de la cuenta) guarda cada perfil por su nombre
+-- y el que usa cada personaje. HealthBarTextForeverDB apunta al perfil activo, que es lo
+-- que leen el resto del addon y el panel; solo se guarda para migrar los ajustes de
+-- antes de la 1.16 (pasan al perfil "Default") y se borra al salir.
+local DEFAULT_PROFILE = "Default"
+local function CharKey() return (UnitName("player") or "?") .. " - " .. (GetRealmName() or "?") end
+
+local function UseProfile(name)
+    local store = HealthBarTextForeverProfiles
+    store.profiles[name] = store.profiles[name] or {}
+    store.chars[CharKey()] = name
+    HealthBarTextForeverDB = store.profiles[name]
+    Normalize(HealthBarTextForeverDB)
+end
+
+local function LoadProfiles()
+    local store = HealthBarTextForeverProfiles or {}
+    HealthBarTextForeverProfiles = store
+    store.profiles = store.profiles or {}
+    store.chars = store.chars or {}
+    if not next(store.profiles) then
+        -- HealthTextForeverDB: ajustes del addon con su nombre antiguo, solo si esa
+        -- carpeta sigue instalada (el juego carga las SavedVariables por carpeta).
+        store.profiles[DEFAULT_PROFILE] = HealthBarTextForeverDB or HealthTextForeverDB or {}
+    end
+    local name = store.chars[CharKey()]
+    UseProfile(store.profiles[name] and name or DEFAULT_PROFILE)
+end
+
+function ns.ProfileNames()
+    local names = {}
+    for name in pairs(HealthBarTextForeverProfiles.profiles) do names[#names + 1] = name end
+    table.sort(names)
+    return names
+end
+function ns.CurrentProfile() return HealthBarTextForeverProfiles.chars[CharKey()] end
+function ns.SetProfile(name)
+    UseProfile(name)
+    UpdateAll()
+end
+-- Perfil nuevo con los ajustes del actual. Devuelve false si el nombre ya existe.
+function ns.NewProfile(name)
+    if HealthBarTextForeverProfiles.profiles[name] then return false end
+    HealthBarTextForeverProfiles.profiles[name] = CopyTable(HealthBarTextForeverDB)
+    ns.SetProfile(name)
+    return true
+end
+-- Copia los ajustes de otro perfil en el actual (la tabla es la misma: el panel la sigue viendo)
+function ns.CopyProfile(from)
+    local source = HealthBarTextForeverProfiles.profiles[from]
+    if not source or source == HealthBarTextForeverDB then return end
+    local copy = CopyTable(source)
+    wipe(HealthBarTextForeverDB)
+    for key, value in pairs(copy) do HealthBarTextForeverDB[key] = value end
+    Normalize(HealthBarTextForeverDB)
+    UpdateAll()
+end
+-- Devuelve el perfil actual a los valores por defecto
+function ns.ResetProfile()
+    wipe(HealthBarTextForeverDB)
+    Normalize(HealthBarTextForeverDB)
+    UpdateAll()
+end
+-- Borra un perfil que no sea el actual ni el de por defecto; quien lo usaba vuelve al de por defecto
+function ns.DeleteProfile(name)
+    local store = HealthBarTextForeverProfiles
+    if name == DEFAULT_PROFILE or name == ns.CurrentProfile() or not store.profiles[name] then return end
+    store.profiles[name] = nil
+    for char, used in pairs(store.chars) do
+        if used == name then store.chars[char] = nil end
+    end
+end
+ns.DEFAULT_PROFILE = DEFAULT_PROFILE
+
+local function Setup(self)
+    LoadProfiles()
+    ns.CreateOptions()
+    AddBar("player", "health", PlayerFrame_GetHealthBar(), false, PlayerFrame)
+    AddBar("player", "power", PlayerFrame_GetManaBar(), false, PlayerFrame)
+    -- Mascota, invocacion (demonio, elemental de agua...): textos de Blizzard en TextString
+    AddBar("pet", "health", PetFrameHealthBar, true)
+    AddBar("pet", "power", PetFrameManaBar, true)
+    AddUnitFrame("target", TargetFrame)
+    AddUnitFrame("focus", FocusFrame)
+    -- Grupo (marcos clasicos, no los de estilo banda): barras de 70x10 como la mascota,
+    -- asi que el texto sigue a la barra (OnValueChanged)
+    for i = 1, 4 do
+        local m = PartyFrame and PartyFrame["MemberFrame" .. i]
+        if m then
+            AddBar("party" .. i, "health", m.HealthBarContainer and m.HealthBarContainer.HealthBar, true, m)
+            AddBar("party" .. i, "power", m.ManaBar, true, m)
+        end
+    end
+    self:UnregisterEvent("ADDON_LOADED")
+    UpdateAll()
+end
+
 local function OnEvent(self, event, arg1)
     if event == "ADDON_LOADED" then
         if arg1 ~= ADDON_NAME then return end
-        -- HealthTextForeverDB: ajustes del addon con su nombre antiguo, solo si esa
-        -- carpeta sigue instalada (el juego carga las SavedVariables por carpeta).
-        local db = HealthBarTextForeverDB or HealthTextForeverDB or {}
-        HealthBarTextForeverDB = db
-        if db.showPower == nil then db.showPower = true end
-        -- Cada marco con su interruptor y, por barra (vida y poder), que valor
-        -- muestra, si lleva % y donde va cada uno. Las versiones anteriores
-        -- guardaban un formato por marco (f.mode) o uno para todos (db.mode):
-        -- se convierte con los dos textos en el centro, como se veia.
-        db.frames = db.frames or {}
-        for _, unit in ipairs(FRAMES) do
-            local f = db.frames[unit] or {}
-            if f.show == nil then f.show = true end
-            f.hover = f.hover == true
-            f.classBar = f.classBar == true
-            local old = LEGACY[f.mode] or LEGACY[db.mode]
-            for _, kind in ipairs(KINDS) do
-                local b = f[kind]
-                if type(b) ~= "table" then
-                    b = old and { value = old[1], valuePos = "CENTER", percent = old[2], percentPos = "CENTER" } or DefaultBar()
-                end
-                if not VALUES[b.value] and b.value ~= "NONE" then b.value = "FULL" end
-                if not ANCHORS[b.valuePos] then b.valuePos = "CENTER" end
-                if not ANCHORS[b.percentPos] then b.percentPos = "LEFT" end
-                b.percent = b.percent == true
-                -- Una fuente aun sin registrar se guarda: su addon puede cargar despues
-                if type(b.font) ~= "string" then b.font = "DEFAULT" end
-                if type(b.size) ~= "number" then b.size = 0 end
-                b.size = math.min(math.max(math.floor(b.size + 0.5), ns.SIZE_MIN), ns.SIZE_MAX)
-                if b.color ~= "CLASS" and b.color ~= "CUSTOM" then b.color = "DEFAULT" end
-                local c = type(b.rgb) == "table" and b.rgb or {}
-                local function Channel(v) return type(v) == "number" and math.min(math.max(v, 0), 1) or 1 end
-                b.rgb = { r = Channel(c.r), g = Channel(c.g), b = Channel(c.b) }
-                if not OUTLINES[b.outline] then b.outline = "DEFAULT" end
-                b.shadow = b.shadow == true
-                f[kind] = b
-            end
-            f.mode = nil
-            db.frames[unit] = f
-        end
-        db.mode = nil
-        ns.CreateOptions()
-        AddBar("player", "health", PlayerFrame_GetHealthBar(), false, PlayerFrame)
-        AddBar("player", "power", PlayerFrame_GetManaBar(), false, PlayerFrame)
-        -- Mascota, invocacion (demonio, elemental de agua...): textos de Blizzard en TextString
-        AddBar("pet", "health", PetFrameHealthBar, true)
-        AddBar("pet", "power", PetFrameManaBar, true)
-        AddUnitFrame("target", TargetFrame)
-        AddUnitFrame("focus", FocusFrame)
-        -- Grupo (marcos clasicos, no los de estilo banda): barras de 70x10 como la mascota,
-        -- asi que el texto sigue a la barra (OnValueChanged)
-        for i = 1, 4 do
-            local m = PartyFrame and PartyFrame["MemberFrame" .. i]
-            if m then
-                AddBar("party" .. i, "health", m.HealthBarContainer and m.HealthBarContainer.HealthBar, true, m)
-                AddBar("party" .. i, "power", m.ManaBar, true, m)
-            end
-        end
-        self:UnregisterEvent("ADDON_LOADED")
-        UpdateAll()
+        Setup(self)
+    elseif event == "PLAYER_LOGOUT" then
+        HealthBarTextForeverDB = nil -- ya va dentro de HealthBarTextForeverProfiles
     elseif event == "PLAYER_TARGET_CHANGED" then
         UpdateUnit("target")
         UpdateUnit("targettarget")
@@ -484,6 +565,7 @@ end)
 
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
+frame:RegisterEvent("PLAYER_LOGOUT")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("PLAYER_TARGET_CHANGED")
 frame:RegisterEvent("PLAYER_FOCUS_CHANGED")
