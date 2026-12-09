@@ -39,7 +39,7 @@ Value and percent each go where you want: **left**, **center** or **right** insi
 - Turn each frame on or off: an off frame goes back to Blizzard's default behavior.
 - Per frame and per bar: value (full, short, current only or hidden), percent (on or off) and the position of each one: left, center, right, outside left or outside right.
 - Per frame and per bar: the font of its texts. The list has the game's fonts, Goodmountain (included) and any font added by other addons through LibSharedMedia (SharedMedia, Details, ElvUI...), each one shown in its own typeface, and its size.
-- **Appearance** tab, per frame and per bar: text color (default, the character's class color or your own color from the color picker), outline (default, none, thin or thick) and an optional shadow.
+- **Appearance** tab, per frame and per bar: text color (default, the character's class color or your own color from the color picker), outline (default, none, thin or thick), an optional shadow, and horizontal and vertical offset with a slider in 0.1 steps (mouse wheel for fine tuning) or by typing the exact value (e.g. 1.03).
 - Class-colored health bar, per frame and off by default: the health bar takes the class color of players; NPCs and pets keep Blizzard's color.
 - Optional text on the power bars (on by default). Turn it off and those bars go back to Blizzard's default behavior.
 - The text hides with no unit or a dead one, so it never covers the game's own "Dead" label.
@@ -49,7 +49,7 @@ Value and percent each go where you want: **left**, **center** or **right** insi
 
 - `/htf` opens the settings.
 - **Options → AddOns → Health Bar Text Forever → General**: pick a frame, turn it on or off and set its health and power bars; plus "Show on power bars".
-- **Options → AddOns → Health Bar Text Forever → Appearance**: pick a frame and set the color, outline and shadow of its texts, and the class-colored health bar.
+- **Options → AddOns → Health Bar Text Forever → Appearance**: pick a frame and set the color, outline, shadow and offset of its texts, and the class-colored health bar.
 
 ## Installation
 
