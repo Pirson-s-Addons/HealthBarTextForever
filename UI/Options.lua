@@ -152,9 +152,17 @@ local function NewPanel()
         AddTooltip(slider, tooltip)
         if typed then
             input = CreateFrame("EditBox", name .. "Input", slider, "InputBoxTemplate")
-            input:SetSize(56, 20)
+            input:SetSize(52, 20)
             input:SetAutoFocus(false)
-            input:SetPoint("LEFT", label, "RIGHT", 10, 0)
+            input:SetJustifyH("CENTER")
+            -- Cuadro pegado al borde derecho del deslizador y titulo a la izquierda,
+            -- cortado antes del cuadro si el idioma lo alarga: nada se sale del recuadro
+            input:SetPoint("BOTTOMRIGHT", slider, "TOPRIGHT", 0, 2)
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", slider, "TOPLEFT", 0, 12)
+            label:SetPoint("RIGHT", input, "LEFT", -8, 0)
+            label:SetJustifyH("LEFT")
+            label:SetWordWrap(false)
             -- "-", "1," o texto a medias no valen aun: se espera a que sea un numero
             input:SetScript("OnTextChanged", function(self, userInput)
                 local v = userInput and tonumber((self:GetText():gsub(",", ".")))
