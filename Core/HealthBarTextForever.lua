@@ -84,7 +84,7 @@ LSM:Register("font", "Goodmountain", [[Interface\AddOns\HealthBarTextForever\Art
 -- contorno y sombra; y por marco, la barra de vida con el color de la clase
 local function DefaultBar()
     return { value = "FULL", valuePos = "CENTER", percent = false, percentPos = "LEFT", font = "DEFAULT", size = 0,
-        color = "DEFAULT", rgb = { r = 1, g = 1, b = 1 }, outline = "DEFAULT", shadow = false }
+        color = "DEFAULT", rgb = { r = 1, g = 1, b = 1 }, outline = "DEFAULT", shadow = false, x = 0, y = 0 }
 end
 function ns.DefaultFrame()
     return { show = true, hover = false, classBar = false, health = DefaultBar(), power = DefaultBar() }
@@ -158,7 +158,7 @@ local function HostBar(entry)
     return BetterBlizzBar(entry)
 end
 
-local Layout
+local Layout, PlaceTexts
 
 -- Color del texto. "Clase" en un PNJ o mascota deja el de la plantilla.
 local function ApplyTextColor(entry)
@@ -209,6 +209,7 @@ local function Update(entry)
     -- ClassicUI monta sus barras al entrar (o al salir de combate) y BetterBlizzFrames las
     -- enciende y apaga: si cambia la barra de debajo, se mudan
     if HostBar(entry) ~= entry.host then return Layout(entry) end
+    if entry.pending then PlaceTexts(entry) end
     local valueText, percentText, unit = entry.valueText, entry.percentText, entry.unit
     -- Con cada cambio de unidad (otro objetivo) cambia la clase
     ApplyBarColor(entry)
@@ -293,14 +294,45 @@ local function ApplyFont(entry, cfg)
     end
 end
 
-local function Place(text, bar, pos)
+-- Desplazamiento X/Y de cada barra (pestana Diseno): deslizador de 0,1 en 0,1, escrito hasta 0,01
+ns.OFFSET_MIN, ns.OFFSET_MAX = -30, 30
+
+-- Fuera de la barra, el texto del poder va en la misma columna que el de la vida: salvo en
+-- el jugador, la barra de poder es mas larga (objetivo: 134 px frente a 126, con el final
+-- bajo el borde del marco). Sin posicion aun (marco sin pintar) queda pendiente.
+local OUT_EDGE = { OUTLEFT = "GetLeft", OUTRIGHT = "GetRight" }
+local function OutsideGap(entry, bar, pos)
+    local edge = OUT_EDGE[pos]
+    if not edge or entry.kind ~= "power" then return 0 end
+    local health
+    for _, e in ipairs(bars) do
+        if e.unit == entry.unit and e.kind == "health" then health = HostBar(e) or e.bar end
+    end
+    local a, b = health and health[edge](health), bar[edge](bar)
+    if not a or not b then
+        entry.pending = true
+        return 0
+    end
+    local scale = bar:GetEffectiveScale()
+    return (a * health:GetEffectiveScale() - b * scale) / scale
+end
+
+local function Place(entry, text, bar, pos, cfg)
     local a, side = ANCHORS[pos], bar[BLIZZARD_SIDE[pos] or ""]
+    local x = cfg.x + OutsideGap(entry, bar, pos)
     text:ClearAllPoints()
     if side then
-        text:SetPoint(a[1], side, a[1], 0, 0)
+        text:SetPoint(a[1], side, a[1], x, cfg.y)
     else
-        text:SetPoint(a[1], bar, a[2], a[3], 0)
+        text:SetPoint(a[1], bar, a[2], a[3] + x, cfg.y)
     end
+end
+
+PlaceTexts = function(entry)
+    local cfg = Cfg(entry)[entry.kind]
+    entry.pending = nil
+    Place(entry, entry.valueText, entry.placedOn, cfg.valuePos, cfg)
+    Place(entry, entry.percentText, entry.placedOn, cfg.percentPos, cfg)
 end
 
 Layout = function(entry)
@@ -322,8 +354,8 @@ Layout = function(entry)
         entry.percentText:SetParent(parent)
     end
     local cfg = Cfg(entry)[entry.kind]
-    Place(entry.valueText, bar, cfg.valuePos)
-    Place(entry.percentText, bar, cfg.percentPos)
+    entry.placedOn = bar
+    PlaceTexts(entry)
     ApplyFont(entry, cfg)
     ApplyBlizzardTexts(entry)
     ApplyHover(entry)
@@ -428,6 +460,10 @@ local function Normalize(db)
             b.rgb = { r = Channel(c.r), g = Channel(c.g), b = Channel(c.b) }
             if not OUTLINES[b.outline] then b.outline = "DEFAULT" end
             b.shadow = b.shadow == true
+            for _, axis in ipairs({ "x", "y" }) do
+                local v = type(b[axis]) == "number" and b[axis] or 0
+                b[axis] = math.floor(math.min(math.max(v, ns.OFFSET_MIN), ns.OFFSET_MAX) * 100 + 0.5) / 100
+            end
             f[kind] = b
         end
         f.mode = nil

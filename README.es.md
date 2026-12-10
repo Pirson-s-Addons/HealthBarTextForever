@@ -39,7 +39,7 @@ El valor y el porcentaje van cada uno donde quieras: **izquierda**, **centro** o
 - Cada marco se activa o desactiva por separado: desactivado, vuelve al comportamiento de Blizzard.
 - Por marco y por barra: valor (completo, abreviado, solo el actual u oculto), porcentaje (sí o no) y la posición de cada uno: izquierda, centro, derecha, fuera a la izquierda o fuera a la derecha.
 - Por marco y por barra: la fuente de sus textos. La lista tiene las fuentes del juego, Goodmountain (incluida) y las que añadan otros addons con LibSharedMedia (SharedMedia, Details, ElvUI...), cada una escrita con su propio aspecto, y su tamaño.
-- Pestaña **Diseño**, por marco y por barra: color del texto (el de siempre, el color de la clase del personaje o uno a tu gusto con el selector de color), contorno (por defecto, ninguno, fino o grueso) y sombra opcional.
+- Pestaña **Diseño**, por marco y por barra: color del texto (el de siempre, el color de la clase del personaje o uno a tu gusto con el selector de color), contorno (por defecto, ninguno, fino o grueso), sombra opcional y desplazamiento horizontal y vertical con deslizador de 0,1 en 0,1 (con la rueda del ratón para afinar) o escribiendo el valor exacto (p. ej. 1,03).
 - Barra de vida con el color de clase, por marco y desactivada por defecto: la barra de vida toma el color de la clase de los jugadores; los PNJ y las mascotas mantienen el color de Blizzard.
 - **Aplicar a...**: copia los ajustes de un marco en los marcos que marques, de un clic.
 - Texto opcional en las barras de poder (activado por defecto). Si lo desactivas, esas barras vuelven al comportamiento de Blizzard.
@@ -50,7 +50,7 @@ El valor y el porcentaje van cada uno donde quieras: **izquierda**, **centro** o
 
 - `/htf` abre los ajustes.
 - **Opciones → AddOns → Health Bar Text Forever → General**: eliges un marco, lo activas o desactivas y configuras sus barras de vida y de poder; además, "Mostrar en las barras de poder".
-- **Opciones → AddOns → Health Bar Text Forever → Diseño**: eliges un marco y configuras el color, el contorno y la sombra de sus textos, y la barra de vida con el color de clase.
+- **Opciones → AddOns → Health Bar Text Forever → Diseño**: eliges un marco y configuras el color, el contorno, la sombra y el desplazamiento de sus textos, y la barra de vida con el color de clase.
 
 ## Instalación
 

@@ -110,6 +110,74 @@ local function NewPanel()
         end
     end
 
+    -- Deslizador que guarda su valor redondeado al paso (1 o 0,1); la rueda del raton
+    -- lo mueve un paso, para afinar donde arrastrando no se llega. Con typed (0,01), un
+    -- cuadro junto al titulo donde escribir el valor ("1,03" o "1.03"), aplicado al teclear.
+    local function Slider(name, dx, y, min, max, step, text, title, tooltip, get, set, typed)
+        local slider = CreateFrame("Slider", name, panel, "OptionsSliderTemplate")
+        slider:SetPoint("TOPLEFT", dx, y)
+        slider:SetWidth(255)
+        slider:SetMinMaxValues(min, max)
+        slider:SetValueStep(step)
+        slider:SetObeyStepOnDrag(true)
+        _G[name .. "Low"]:SetText(text(min))
+        _G[name .. "High"]:SetText(text(max))
+        local label, input, syncing = _G[name .. "Text"]
+        local function Round(v, p) return math.floor(math.min(math.max(v, min), max) / p + 0.5) / (1 / p) end
+        -- Repinta deslizador, titulo y cuadro; el cuadro no mientras se escribe en el
+        local function Show()
+            syncing = true -- SetValue lanza OnValueChanged: no es el jugador arrastrando
+            slider:SetValue(get())
+            syncing = false
+            if input then
+                label:SetText(title .. ":")
+                if not input:HasFocus() then input:SetText(text(get())) end
+            else
+                label:SetText(title .. ": " .. text(get()))
+            end
+        end
+        local function Apply(value)
+            if value == get() then return end
+            set(value)
+            Show()
+            ns.UpdateAll()
+        end
+        slider:SetScript("OnValueChanged", function(_, value)
+            if not syncing then Apply(Round(value, step)) end
+        end)
+        slider:EnableMouseWheel(true)
+        slider:SetScript("OnMouseWheel", function(self, delta)
+            if self:IsEnabled() then Apply(Round(get() + delta * step, typed or step)) end
+        end)
+        AddTooltip(slider, tooltip)
+        if typed then
+            input = CreateFrame("EditBox", name .. "Input", slider, "InputBoxTemplate")
+            input:SetSize(52, 20)
+            input:SetAutoFocus(false)
+            input:SetJustifyH("CENTER")
+            -- Cuadro pegado al borde derecho del deslizador y titulo a la izquierda,
+            -- cortado antes del cuadro si el idioma lo alarga: nada se sale del recuadro
+            input:SetPoint("BOTTOMRIGHT", slider, "TOPRIGHT", 0, 2)
+            label:ClearAllPoints()
+            label:SetPoint("LEFT", slider, "TOPLEFT", 0, 12)
+            label:SetPoint("RIGHT", input, "LEFT", -8, 0)
+            label:SetJustifyH("LEFT")
+            label:SetWordWrap(false)
+            -- "-", "1," o texto a medias no valen aun: se espera a que sea un numero
+            input:SetScript("OnTextChanged", function(self, userInput)
+                local v = userInput and tonumber((self:GetText():gsub(",", ".")))
+                if v then Apply(Round(v, typed)) end
+            end)
+            input:SetScript("OnEnterPressed", input.ClearFocus)
+            input:SetScript("OnEscapePressed", input.ClearFocus)
+            input:SetScript("OnEditFocusLost", function(self) self:SetText(text(get())) end)
+            AddTooltip(input, tooltip)
+            slider.input = input
+        end
+        refreshers[#refreshers + 1] = Show
+        return slider
+    end
+
     -- Titulo, logo y version, iguales en los dos paneles
     local function Header()
         Label(x, -16, L.OPTIONS_TITLE, "GameFontNormalLarge")
@@ -123,7 +191,7 @@ local function NewPanel()
     end
     panel:SetScript("OnShow", Refresh)
     return panel, { x = x, refreshers = refreshers, Refresh = Refresh, Dropdown = Dropdown, Checkbox = Checkbox,
-        Label = Label, Line = Line, Box = Box, Header = Header }
+        Label = Label, Line = Line, Box = Box, Header = Header, Slider = Slider }
 end
 
 local function CreateGeneral()
@@ -204,30 +272,6 @@ local function CreateGeneral()
 
     -- Tamano de letra: ajuste sobre el de la plantilla ("+2", "0", "-1")
     local function SizeText(v) return v > 0 and "+" .. v or tostring(v) end
-    local function SizeSlider(name, dx, y, get, set)
-        local slider = CreateFrame("Slider", name, panel, "OptionsSliderTemplate")
-        slider:SetPoint("TOPLEFT", dx, y)
-        slider:SetWidth(255)
-        slider:SetMinMaxValues(ns.SIZE_MIN, ns.SIZE_MAX)
-        slider:SetValueStep(1)
-        slider:SetObeyStepOnDrag(true)
-        _G[name .. "Low"]:SetText(SizeText(ns.SIZE_MIN))
-        _G[name .. "High"]:SetText(SizeText(ns.SIZE_MAX))
-        local function Label() _G[name .. "Text"]:SetText(L.FONT_SIZE .. ": " .. SizeText(get())) end
-        slider:SetScript("OnValueChanged", function(_, value)
-            value = math.floor(value + 0.5)
-            if value == get() then return end
-            set(value)
-            Label()
-            ns.UpdateAll()
-        end)
-        AddTooltip(slider, L.FONT_SIZE_TOOLTIP)
-        refreshers[#refreshers + 1] = function()
-            slider:SetValue(get())
-            Label()
-        end
-        return slider
-    end
 
     -- Un recuadro por barra, uno al lado del otro y con las mismas filas:
     -- valor y su posicion, porcentaje y su posicion, fuente y su tamano
@@ -259,8 +303,8 @@ local function CreateGeneral()
         local fontLabel = Label(bx + 12, RowY(5) - 8, L.FONT)
         local font = FontDropdown(name .. "_Font", DD_X + 16, RowY(5) - 2,
             function() return Bar().font end, function(key) Bar().font = key end)
-        local size = SizeSlider(name .. "_Size", bx + 16, RowY(6) - 12,
-            function() return Bar().size end, function(v) Bar().size = v end)
+        local size = k.Slider(name .. "_Size", bx + 16, RowY(6) - 12, ns.SIZE_MIN, ns.SIZE_MAX, 1, SizeText,
+            L.FONT_SIZE, L.FONT_SIZE_TOOLTIP, function() return Bar().size end, function(v) Bar().size = v end)
 
         -- Atenuado si el marco esta apagado (o, en el poder, las barras de poder);
         -- cada posicion, ademas, si su texto esta oculto
@@ -382,7 +426,9 @@ local function CreateDesign()
     end
     k.Line(-148)
 
-    local BOX_W, BOX_H, BOX_Y = 287, 150, -164
+    -- Desplazamiento con signo y uno o dos decimales: "+1.5", "+1.03", "0.0", "-0.3"
+    local function OffsetText(v) return (v > 0 and "+" or "") .. string.format("%.2f", v):gsub("(%.%d)0$", "%1") end
+    local BOX_W, BOX_H, BOX_Y = 287, 242, -164
     local function BarSection(kind, title, bx)
         local function Bar() return Frame()[kind] end
         local name = "HealthBarTextForever_Design_" .. kind
@@ -401,6 +447,10 @@ local function CreateDesign()
         local shadow = k.Checkbox(name .. "_Shadow", bx + 8, BOX_Y - 100, L.SHADOW, L.SHADOW_TOOLTIP,
             function(on) Bar().shadow = on end)
         _G[shadow:GetName() .. "Text"]:SetFontObject("GameFontHighlight")
+        local offsetX = k.Slider(name .. "_OffsetX", bx + 16, BOX_Y - 148, ns.OFFSET_MIN, ns.OFFSET_MAX, 0.1,
+            OffsetText, L.OFFSET_X, L.OFFSET_TOOLTIP, function() return Bar().x end, function(v) Bar().x = v end, 0.01)
+        local offsetY = k.Slider(name .. "_OffsetY", bx + 16, BOX_Y - 200, ns.OFFSET_MIN, ns.OFFSET_MAX, 0.1,
+            OffsetText, L.OFFSET_Y, L.OFFSET_TOOLTIP, function() return Bar().y end, function(v) Bar().y = v end, 0.01)
 
         -- Atenuado como en General: marco apagado o, en el poder, barras de poder apagadas
         refreshers[#refreshers + 1] = function()
@@ -410,6 +460,10 @@ local function CreateDesign()
             SetDropdownEnabled(color, on)
             SetDropdownEnabled(outline, on)
             SetActive(swatch, on and Bar().color == "CUSTOM")
+            for _, slider in ipairs({ offsetX, offsetY }) do
+                SetActive(slider, on)
+                slider.input:SetEnabled(on)
+            end
         end
     end
     BarSection("health", L.HEALTH_BAR, x)
